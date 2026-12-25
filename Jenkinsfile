@@ -137,6 +137,30 @@ pipeline {
             }
         }
 
+        stage('Deploy Web (WASM client)') {
+            steps {
+                echo "--------------- Construction et deploiement du client Blazor WASM ---------------"
+                sh "docker build -f TransferMulti.wasm/Dockerfile -t transfer_multi_wasm:${GITHASH} ."
+                sh "docker tag transfer_multi_wasm:${GITHASH} transfer_multi_wasm:latest"
+                // Hebergeur statique mono-place (Caddy) : le service worker PWA gere lui-meme
+                // la montree de version côté client (UpdateAvailableDetector).
+                sh '''
+                    docker rm -f transfer_multi_wasm || true
+                    docker run -d --name transfer_multi_wasm -p 8081:80 transfer_multi_wasm:latest
+                '''
+                sh '''
+                    for i in $(seq 1 10); do
+                        if curl -sf http://localhost:8081/ -o /dev/null; then
+                            echo "✅ Client WASM servi sur 8081"
+                            exit 0
+                        fi
+                        sleep 2
+                    done
+                    echo "❌ Le client WASM ne repond pas sur 8081" >&2
+                    exit 1
+                '''
+            }
+        }
 
         stage('Cleanup') {
             steps {

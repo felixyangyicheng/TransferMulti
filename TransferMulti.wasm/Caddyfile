@@ -1,0 +1,18 @@
+:80 {
+	root * /srv
+	encode br gzip
+
+	handle {
+		try_files {path} {path}/ /index.html
+		file_server {
+			precompressed br gzip
+		}
+	}
+
+	# Le cache de longevite ne porte que sur les fichiers a empreinte (_framework/*.{wasm,dll,js}
+	# hashes par le SDK). Les fichiers sans empreinte (index.html, service-worker.js,
+	# appsettings.json...) gardent la revalidation par defaut, sinon le PWA ne verrait jamais
+	# l'update notifiee par UpdateAvailableDetector.
+	@fingerprinted path /_framework/*
+	header @fingerprinted Cache-Control "public, max-age=31536000, immutable"
+}

@@ -16,6 +16,19 @@ services:
     networks:
       - backend
       - frontend  
+  web:
+    container_name: transfer_multi_wasm
+    build:
+      context: .
+      dockerfile: TransferMulti.wasm/Dockerfile
+    image: transfer_multi_wasm
+    ports:
+      - '8080:80'
+    restart: always
+    depends_on:
+      - api
+    networks:
+      - frontend
 networks:
   backend:
   frontend:
