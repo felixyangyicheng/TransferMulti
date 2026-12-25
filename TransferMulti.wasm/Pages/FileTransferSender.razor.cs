@@ -16,6 +16,8 @@ namespace TransferMulti.wasm.Pages
         // 同时最多发送 3 个文件；这个值会创建 3 个并行 worker。
         private const int MaxParallelTransfers = 3;
         private const int ChunkSize = 256 * 1024;       // SignalR 中继分块大小 256KB（原 16KB，减少信令开销）
+        // Rendu de progres cadence : 1 rendu / 8 blocs (~2 Mo) au lieu de chaque bloc de 256 Ko.
+        private const int UiRefreshEveryChunks = 8;
         private const long MaxBrowserFileSize = 512_000L * 1000;
         private const int StreamReadBufferSize = 64 * 1024; // 读取浏览器文件时的缓冲区大小
 
@@ -162,6 +164,7 @@ namespace TransferMulti.wasm.Pages
 
             var fileSize = file.FileContext!.Length;
             var totalBytesSent = 0L;
+            var chunkIndex = 0;
             for (var offset = 0; offset < fileSize; offset += ChunkSize)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -178,8 +181,14 @@ namespace TransferMulti.wasm.Pages
                     ? 100
                     : (double)totalBytesSent / fileSize * 100;
 
-                await InvokeAsync(StateHasChanged);
-                await Task.Delay(1, cancellationToken);
+                // Le rendu de progres et la cession du thread UI sont cadences (1 sur 8 blocs) ;
+                // le rendu final a 100 % est emis en sortie de boucle. Les timers du navigateur
+                // ayant une granularity bien superieure a 1 ms, chaque chunk attendait bien plus.
+                if (++chunkIndex % UiRefreshEveryChunks == 0)
+                {
+                    await InvokeAsync(StateHasChanged);
+                    await Task.Delay(1, cancellationToken);
+                }
             }
 
             await _hub.InvokeAsync("SendFileSent", _roomId, file.Id);
@@ -243,6 +252,7 @@ namespace TransferMulti.wasm.Pages
             // 预分配精确大小的 byte[]，避免 List<byte> 的扩容开销
             var fileBuffer = new byte[(int)fileSize];
             var totalRead = 0L;
+            var readChunkCount = 0;
             await using var stream = browserFile.OpenReadStream(MaxBrowserFileSize);
 
             while (totalRead < fileSize)
@@ -253,8 +263,15 @@ namespace TransferMulti.wasm.Pages
 
                 totalRead += bytesRead;
                 file.UploadProgress = fileSize == 0 ? 100 : totalRead * 100d / fileSize;
-                await InvokeAsync(StateHasChanged);
+                // Lecture par tampons de 64 Ko : rendu de progression cadence a ~2 Mo
+                // (une lecture complete de 512 Mo couterait sinon 8000 cycles de rendu).
+                if (++readChunkCount % 32 == 0)
+                {
+                    await InvokeAsync(StateHasChanged);
+                }
             }
+
+            await InvokeAsync(StateHasChanged);
 
             file.FileContext = fileBuffer;
             file.SHA1 = await HashServiceFactory.Create(HashTypeEnum.SHA1).ComputeHashAsync(fileBuffer, false);

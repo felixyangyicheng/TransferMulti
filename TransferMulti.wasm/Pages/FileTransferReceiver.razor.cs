@@ -16,6 +16,8 @@ namespace TransferMulti.wasm.Pages
 
         private bool _initialized;
         private ConnectionTypeEnum _connectionType = ConnectionTypeEnum.None;
+        private DateTime _lastProgressRenderUtc = DateTime.MinValue;
+        private static readonly TimeSpan ProgressRenderInterval = TimeSpan.FromMilliseconds(150);
 
         private HubConnection _hub = null!;
         private DotNetObjectReference<FileTransferReceiver> _objRef = null!;
@@ -176,7 +178,15 @@ namespace TransferMulti.wasm.Pages
                     : (double)file.ReceivedBytes / file.FileSize * 100;
             }
 
-            await InvokeAsync(StateHasChanged);
+            // Re-render cadence: 1 rendu / 150 ms pendant la reception (le rendu final a 100 %
+            // est toujours emis par OnFileReceived). Sans cadence, chaque chunk declenchait un
+            // cycle de rendu complet de la page.
+            var now = DateTime.UtcNow;
+            if (now - _lastProgressRenderUtc >= ProgressRenderInterval)
+            {
+                _lastProgressRenderUtc = now;
+                await InvokeAsync(StateHasChanged);
+            }
         }
 
         private async Task OnFileReceived(string fileId)
