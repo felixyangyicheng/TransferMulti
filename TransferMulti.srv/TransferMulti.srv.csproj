@@ -6,6 +6,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UserSecretsId>646b71f0-6468-4d92-b4d4-a8b0c28a5bc9</UserSecretsId>
     <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
+    <!-- Le protocole MessagePack est marque 'non trim-safe' (IL2026) mais nos arguments de hub
+         sont uniquement des primitifs (string/int/byte[]) couverts par les serializers integres.
+         On ignore le warning pour permettre la variante Native AOT (Dockerfile.aot). -->
+    <NoWarn>$(NoWarn);IL2026</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

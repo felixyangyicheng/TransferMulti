@@ -171,6 +171,26 @@ pipeline {
             }
         }
 
+        stage('AOT Trial (build only)') {
+            options {
+                // un echec AOT ne doit pas bloquer le deploiement R2R courant
+                catchError()
+            }
+            steps {
+                echo "--------------- Essai Native AOT: mesure de build, pas de deploiement ---------------"
+                // Etape de veille: prouve que la variante AOT compile sur l'agent et mesure
+                // taille/temps. Le deploiement reste sur l'image R2R tant que le smoke test
+                // manuel (transfert relais + health) n'a pas ete fait avec cette image.
+                sh '''
+                    START=$(date +%s)
+                    docker build -f TransferMulti.srv/Dockerfile.aot -t transfer_multi_srv_aot_trial .
+                    echo "Duree build AOT: $(( $(date +%s) - START )) s"
+                    docker images transfer_multi_srv_aot_trial
+                    docker rmi transfer_multi_srv_aot_trial
+                '''
+            }
+        }
+
         stage('Cleanup') {
             steps {
                 echo "--------------- Nettoyage des ressources ---------------"

@@ -1,0 +1,26 @@
+# Variante Native AOT du serveur (experimentale : la pipeline deploie encore l'image R2R).
+# Contexte = racine du depot :
+#   docker build -f TransferMulti.srv/Dockerfile.aot -t transfer_multi_srv_aot <racine>
+#
+# Choix : Alpine + RID linux-musl-x64 pour rester au plus pres de l'image de production;
+# clang/lld fournis par apk (la chaine native AOT est exigeante sur les versions).
+FROM mcr.microsoft.com/dotnet/sdk:11.0-alpine AS build
+RUN apk add --no-cache clang lld
+WORKDIR /src
+
+COPY Directory.Build.props global.json ./
+COPY TransferMulti.srv/TransferMulti.srv.csproj TransferMulti.srv/
+RUN dotnet restore TransferMulti.srv/TransferMulti.srv.csproj
+
+COPY . .
+# InvariantGlobalization : le serveur ne fait aucun travail cultural (relais de messages bruts).
+RUN dotnet publish TransferMulti.srv/TransferMulti.srv.csproj -c Release -r linux-musl-x64 \
+      -p:PublishAot=true -p:InvariantGlobalization=true \
+      -o /app/published-app
+
+FROM alpine:3.22 AS runtime
+RUN apk add --no-cache ca-certificates
+WORKDIR /app
+COPY --from=build /app/published-app /app
+EXPOSE 80
+ENTRYPOINT ["/app/TransferMulti.srv"]
