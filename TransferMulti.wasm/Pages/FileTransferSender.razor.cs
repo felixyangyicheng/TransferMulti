@@ -29,7 +29,7 @@ namespace TransferMulti.wasm.Pages
         private ConnectionTypeEnum _connectionType = ConnectionTypeEnum.None;
 
         private HubConnection _hub = null!;
-        private DotNetObjectReference<FileTransferSender> _objRef = null!;
+        private WebRtcSignalingChannel _channel = null!;
         private readonly ConcurrentDictionary<string, FileTransferInfo> _files = new();
         private readonly CancellationTokenSource _transferCts = new();
         private ParallelFileTransferQueue _transferQueue = null!;
@@ -45,37 +45,31 @@ namespace TransferMulti.wasm.Pages
             await base.OnInitializedAsync();
             Logger.LogInformation("准备初始化发送端房间...");
 
-            _objRef = DotNetObjectReference.Create(this);
             _hub = new HubConnectionBuilder()
                 .WithUrl($"{Configuration["TransferMulti.srv"]}/file-transfer-hub")
                 .WithAutomaticReconnect()
                 .AddMessagePackProtocol()
                 .Build();
 
+            // La signalisation WebRTC (ICE/Offer/Answer + module JS) est deleguee au canal partage.
+            _channel = new WebRtcSignalingChannel(
+                _hub, JSRuntime, Configuration["StunServer"] ?? string.Empty, WebRtcRole.Sender, Logger);
+            _channel.PeerConnected += OnPeerConnected;
+            _channel.SendProgress += OnSendProgressAsync;
+            _channel.SendComplete += OnSendCompleteAsync;
+
             _hub.On<int>("ReceiverJoined", async _ =>
             {
                 Logger.LogInformation("接收方已加入房间 {RoomId}", _roomId);
                 _isReceiverJoined = true;
                 await InvokeAsync(StateHasChanged);
-                await JsInteropGuard.InvokeVoidLoggedAsync(JSRuntime, Logger, "createSenderConnection");
+                await _channel.StartSenderNegotiationAsync();
             });
 
-            _hub.On<string>("ReceiveReceiverIceCandidate", async candidate =>
-            {
-                Logger.LogDebug("收到接收方 ICE 候选");
-                await JsInteropGuard.InvokeVoidLoggedAsync(JSRuntime, Logger, "receiveIceCandidate", candidate);
-            });
+            await _channel.StartAsync();
 
-            _hub.On<string>("ReceiveAnswer", async answer =>
-            {
-                Logger.LogDebug("收到 WebRTC Answer");
-                await JsInteropGuard.InvokeVoidLoggedAsync(JSRuntime, Logger, "receiveAnswer", answer);
-            });
-
-            await _hub.StartAsync();
-            await JsInteropGuard.InvokeVoidLoggedAsync(JSRuntime, Logger, "initialization", _objRef, Configuration["StunServer"]);
-
-            _roomId = await _hub.InvokeAsync<int>("CreateConversation");
+            _roomId = await _channel.Hub.InvokeAsync<int>("CreateConversation");
+            _channel.RoomId = _roomId;
             _qrValue = $"{NavigationManager.BaseUri}file-transfer/receiver/{_roomId}";
             RefreshQrImage();
 
@@ -278,24 +272,7 @@ namespace TransferMulti.wasm.Pages
             return file;
         }
 
-        [JSInvokable]
-        public async Task SendIceCandidateToServer(string candidate)
-        {
-            Logger.LogDebug("发送 ICE 候选到服务器");
-            var result = await _hub.InvokeAsync<string>("SendSenderIceCandidate", _roomId, candidate);
-            Logger.LogDebug("服务器响应: {Result}", result);
-        }
-
-        [JSInvokable]
-        public async Task SendOfferToServer(string offer)
-        {
-            Logger.LogDebug("发送 WebRTC Offer");
-            var result = await _hub.InvokeAsync<string>("SendOffer", _roomId, offer);
-            Logger.LogDebug("服务器响应: {Result}", result);
-        }
-
-        [JSInvokable]
-        public async Task WebRtcConnectionEstablished()
+        private void OnPeerConnected()
         {
             // WebRTC 连接建立后，队列仍然负责限制同时活跃的文件数量。
             if (_connectionType == ConnectionTypeEnum.ServiceRelay)
@@ -304,8 +281,34 @@ namespace TransferMulti.wasm.Pages
             }
 
             _connectionType = ConnectionTypeEnum.WebRTC;
-            Logger.LogInformation("WebRTC 连接已建立");
-            await InvokeAsync(StateHasChanged);
+            _ = InvokeAsync(StateHasChanged);
+        }
+
+        private Task OnSendProgressAsync(string fileId, int remainingBytes)
+        {
+            if (!_files.TryGetValue(fileId, out var file) || file.State != FileTransferStateEnum.Sending)
+            {
+                return Task.CompletedTask;
+            }
+
+            file.TransferProgress = file.FileSize == 0
+                ? 100
+                : (double)(file.FileSize - remainingBytes) / file.FileSize * 100;
+
+            return InvokeAsync(StateHasChanged);
+        }
+
+        private Task OnSendCompleteAsync(string fileId)
+        {
+            if (!_files.TryGetValue(fileId, out var file) || file.State != FileTransferStateEnum.Sending)
+            {
+                return Task.CompletedTask;
+            }
+
+            file.State = FileTransferStateEnum.Sent;
+            file.TransferProgress = 100;
+            Logger.LogInformation("文件发送完成: {FileName}", file.FileName);
+            return InvokeAsync(StateHasChanged);
         }
 
         public async Task EnableServiceRelay()
@@ -342,35 +345,6 @@ namespace TransferMulti.wasm.Pages
             _transferQueue.QueueFile(file);
         }
 
-        [JSInvokable]
-        public async Task FileSending(string fileId, int remainingBytes)
-        {
-            if (!_files.TryGetValue(fileId, out var file) || file.State != FileTransferStateEnum.Sending)
-            {
-                return;
-            }
-
-            file.TransferProgress = file.FileSize == 0
-                ? 100
-                : (double)(file.FileSize - remainingBytes) / file.FileSize * 100;
-
-            await InvokeAsync(StateHasChanged);
-        }
-
-        [JSInvokable]
-        public async Task FileSent(string fileId)
-        {
-            if (!_files.TryGetValue(fileId, out var file) || file.State != FileTransferStateEnum.Sending)
-            {
-                return;
-            }
-
-            file.State = FileTransferStateEnum.Sent;
-            file.TransferProgress = 100;
-            Logger.LogInformation("文件发送完成: {FileName}", file.FileName);
-            await InvokeAsync(StateHasChanged);
-        }
-
         private static string CreateFileMetadataPayload(FileTransferInfo file)
         {
             return JsonSerializer.Serialize(new FileMetadata
@@ -400,7 +374,7 @@ namespace TransferMulti.wasm.Pages
         {
             _transferCts.Cancel();
             _transferCts.Dispose();
-            _objRef?.Dispose();
+            _channel?.Dispose();
 
             if (_hub is not null)
             {

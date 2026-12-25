@@ -20,7 +20,7 @@ namespace TransferMulti.wasm.Pages
         private static readonly TimeSpan ProgressRenderInterval = TimeSpan.FromMilliseconds(150);
 
         private HubConnection _hub = null!;
-        private DotNetObjectReference<FileTransferReceiver> _objRef = null!;
+        private WebRtcSignalingChannel _channel = null!;
         private readonly ConcurrentDictionary<string, FileTransferInfo> _files = new();
 
         [Inject]
@@ -37,24 +37,23 @@ namespace TransferMulti.wasm.Pages
 
             _initialized = true;
             Logger.LogInformation("准备初始化接收端模块，房间号: {RoomId}", RoomId);
-            _objRef = DotNetObjectReference.Create(this);
 
             _hub = new HubConnectionBuilder()
                 .WithUrl($"{Configuration["TransferMulti.srv"]}/file-transfer-hub")
                 .AddMessagePackProtocol()
                 .Build();
 
-            _hub.On<string>("ReceiveSenderIceCandidate", async candidate =>
+            // Signalisation WebRTC delegatee au canal partage (receleur) ; les evenements
+            // de fichiers restent propres a la page.
+            _channel = new WebRtcSignalingChannel(
+                _hub, JSRuntime, Configuration["StunServer"] ?? string.Empty, WebRtcRole.Receiver, Logger)
             {
-                Logger.LogDebug("收到发送方 ICE 候选");
-                await JsInteropGuard.InvokeVoidLoggedAsync(JSRuntime, Logger, "receiveIceCandidate", candidate);
-            });
-
-            _hub.On<string>("ReceiveOffer", async offer =>
-            {
-                Logger.LogDebug("收到 WebRTC Offer");
-                await JsInteropGuard.InvokeVoidLoggedAsync(JSRuntime, Logger, "createReceiverConnection", offer);
-            });
+                RoomId = RoomId,
+            };
+            _channel.PeerConnected += OnPeerConnected;
+            _channel.FileMetadataArrived += OnReceiveFileInfo;
+            _channel.FileDataArrived += OnFileReceivingAsync;
+            _channel.FileReceiveComplete += OnFileReceived;
 
             _hub.On("ReceiveSwitchConnectionType", async () =>
             {
@@ -78,8 +77,7 @@ namespace TransferMulti.wasm.Pages
                 await OnFileReceived(fileId);
             });
 
-            await _hub.StartAsync();
-            await JsInteropGuard.InvokeVoidLoggedAsync(JSRuntime, Logger, "initialization", _objRef, Configuration["StunServer"]);
+            await _channel.StartAsync();
 
             var result = await _hub.InvokeAsync<string>("JoinConversation", RoomId);
             if (result != "ok")
@@ -90,24 +88,7 @@ namespace TransferMulti.wasm.Pages
             }
         }
 
-        [JSInvokable]
-        public async Task SendIceCandidateToServer(string candidate)
-        {
-            Logger.LogDebug("发送 ICE 候选到服务器");
-            var result = await _hub.InvokeAsync<string>("SendReceiverIceCandidate", RoomId, candidate);
-            Logger.LogDebug("服务器响应: {Result}", result);
-        }
-
-        [JSInvokable]
-        public async Task SendAnswerToServer(string answer)
-        {
-            Logger.LogDebug("发送 WebRTC Answer");
-            var result = await _hub.InvokeAsync<string>("SendAnswer", RoomId, answer);
-            Logger.LogDebug("服务器响应: {Result}", result);
-        }
-
-        [JSInvokable]
-        public async Task WebRtcConnectionEstablished()
+        private void OnPeerConnected()
         {
             if (_connectionType == ConnectionTypeEnum.ServiceRelay)
             {
@@ -115,26 +96,7 @@ namespace TransferMulti.wasm.Pages
             }
 
             _connectionType = ConnectionTypeEnum.WebRTC;
-            Logger.LogInformation("WebRTC 连接已建立");
-            await InvokeAsync(StateHasChanged);
-        }
-
-        [JSInvokable]
-        public async Task FileReceivingWithWebRTC(byte[] buffer, string fileId)
-        {
-            await OnFileReceivingAsync(buffer, fileId);
-        }
-
-        [JSInvokable]
-        public async Task FileInfoReceived(string fileId, string fileInfo)
-        {
-            await OnReceiveFileInfo(fileId, fileInfo);
-        }
-
-        [JSInvokable]
-        public async Task FileReceivedWithWebRTC(string fileId)
-        {
-            await OnFileReceived(fileId);
+            _ = InvokeAsync(StateHasChanged);
         }
 
         private async Task OnReceiveFileInfo(string fileId, string fileInfo)
@@ -234,7 +196,7 @@ namespace TransferMulti.wasm.Pages
 
         public void Dispose()
         {
-            _objRef?.Dispose();
+            _channel?.Dispose();
 
             if (_hub is not null)
             {
