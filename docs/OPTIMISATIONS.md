@@ -70,6 +70,17 @@ principal par celui de Dockerfile.aot apres validation manuelle (health + transf
 MessagePack est cote non-trim-safe (IL2026 ignore): nos arguments de hub sont des primitifs,
 seuls des types complexes transités par le hub necessiteraient du source generation STJ.
 
+**Preuves locales obtenues (win-x64 AOT, le SDK embarque sa toolchain)**: la compilation
+echouait uniquement sur les avertissements d'assemblage IL2104/IL3053 (Swashbuckle.SwaggerGen
+et MessagePack) amplifies par TreatWarningsAsErrors; un NoWarn conditionnel
+(`'$(PublishAot)'=='true'`) les neutralise et le publish AOT reussi en politique stricte
+(~54 s). Execution reelle du binaire: `GET /health -> 200 Healthy` et `POST
+/file-transfer-hub/negotiate -> 200` (negociation SignalR avec protocole MessagePack
+operationnelle sur nos payloads primitifs); premier probe reussi < 2 s apres demarrage
+(cold start tres court). Binaire self-contained: 22,6 MB. Le NoWarn conditionnel s'applique
+egalement a la compilation musl de l'agent; la promotion (Dockerfile.aot -> image depliee)
+attend toujours le smoke test complet (transfert relais bout en bout) avec cette image.
+
 ### WASM `WasmEnableThreads=true`
 Compile sans erreur en Release mais necessite des en-tetes COOP/COEP chez l'hebergeur
 statique du WASM et une revue des callbacks JS interop (`IJSRuntime` est tres present:
