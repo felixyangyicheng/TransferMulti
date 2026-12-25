@@ -133,8 +133,11 @@ public sealed class ParallelFileTransferQueueTests
 
         queue.QueueFiles(files);
 
+        // Attendre maxObservedTransfers (mis a jour APRES l'increment d'activeTransfers par chaque worker) :
+        // attendre activeTransfers == 3 laissait la fenetre ou les 3 workers ont incremente le compteur
+        // global sans avoir encore publie le max -> assertion intermittente (expected 3, actual 0).
         await WaitUntilAsync(
-            () => Volatile.Read(ref activeTransfers) == 3,
+            () => Volatile.Read(ref maxObservedTransfers) == 3,
             cts.Token);
 
         Assert.Equal(3, Volatile.Read(ref maxObservedTransfers));
