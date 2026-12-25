@@ -1,4 +1,4 @@
-﻿@page "/file-transfer/receiver/{RoomId:int}"
+@page "/file-transfer/receiver/{RoomId:int}"
 
 @using TransferMulti.wasm.Enums
 @using TransferMulti.wasm.HashCheckService
@@ -23,6 +23,19 @@
                                          Indeterminate="true"
                                          Size="MudBlazor.Size.Small" />
                     <MudText Typo="@Typo.caption" Class="ml-2">En attente de téléchargement fichiers..</MudText>
+                }
+            </MudItem>
+            <MudItem xs="12" sm="12" md="12">
+                @if (_streamReceivedFiles)
+                {
+                    @if (_diskStreamOn)
+                    {
+                        <MudChip Disabled="true" T="string" Color="MudBlazor.Color.Success">Flux disque actif : les fichiers sont ecrits directement dans le dossier choisi</MudChip>
+                    }
+                    else
+                    {
+                        <MudButton Variant="Variant.Outlined" Color="MudBlazor.Color.Info" Size="Size.Small" OnClick="EnableDiskStreamAsync">Enregistrer dans un dossier (sans limite de taille en memoire)</MudButton>
+                    }
                 }
             </MudItem>
    
@@ -104,4 +117,3 @@
         </MudGrid>
     </MudContainer>
 </MudPaper>
-

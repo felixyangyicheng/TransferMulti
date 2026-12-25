@@ -50,6 +50,8 @@ public sealed class WebRtcSignalingChannel : IDisposable
     public event Func<string, string, Task>? FileMetadataArrived;
     public event Func<byte[], string, Task>? FileDataArrived;
     public event Func<string, Task>? FileReceiveComplete;
+    public event Func<string, long, Task>? ChunkStreamedProgress;
+    public event Func<string, string?, Task>? StreamVerificationArrived;
 
     /// <summary>Branche les evenements de signalisation, demarre le hub et initialise le module JS.</summary>
     public async Task StartAsync()
@@ -150,6 +152,16 @@ public sealed class WebRtcSignalingChannel : IDisposable
     [JSInvokable]
     public Task FileReceivedWithWebRTC(string fileId)
         => FileReceiveComplete?.Invoke(fileId) ?? Task.CompletedTask;
+
+    /// <summary>Progression d'un fichier ecrit en flux disque (JS -> C#, sans les donnes).</summary>
+    [JSInvokable]
+    public Task FileChunkStreamed(string fileId, long receivedBytes)
+        => ChunkStreamedProgress?.Invoke(fileId, receivedBytes) ?? Task.CompletedTask;
+
+    /// <summary>SHA-1 re-hache depuis le disque par le JS apres fermeture du flux (null = echec).</summary>
+    [JSInvokable]
+    public Task FileStreamVerified(string fileId, string? sha1)
+        => StreamVerificationArrived?.Invoke(fileId, sha1) ?? Task.CompletedTask;
 
     public void Dispose()
     {

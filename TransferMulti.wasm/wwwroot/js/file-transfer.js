@@ -207,6 +207,14 @@ function receiveFileData(event, fileId) {
             const fileInfo = receivedData.substring(readyToSendKey.length);
             dotNetHelper.invokeMethodAsync("FileInfoReceived", fileId, fileInfo);
         } else if (receivedData === fileSent) {
+            if (streamers[fileId]) {
+                // Fin de fichier en mode flux: fermeture + re-hachage depuis le disque,
+                // entierement en JS (le resultat revient par FileStreamVerified).
+                window.closeAndHashStream(fileId)
+                    .then(hash => dotNetHelper.invokeMethodAsync("FileStreamVerified", fileId, hash))
+                    .catch(() => dotNetHelper.invokeMethodAsync("FileStreamVerified", fileId, null));
+                return;
+            }
             dotNetHelper.invokeMethodAsync("FileReceivedWithWebRTC", fileId);
         }
 
@@ -216,6 +224,13 @@ function receiveFileData(event, fileId) {
     const buffer = receivedData instanceof ArrayBuffer
         ? new Uint8Array(receivedData)
         : new Uint8Array(receivedData);
+
+    // En mode flux, le bloc est ecrit directement sur disque depuis le DataChannel:
+    // il ne traverse jamais l'interop C# (ni copie base64, ni tas WASM).
+    if (streamers[fileId]) {
+        handleStreamedChunk(fileId, buffer);
+        return;
+    }
 
     dotNetHelper.invokeMethodAsync("FileReceivingWithWebRTC", buffer, fileId);
 }
@@ -247,3 +262,122 @@ function saveToFileWithBufferAndName(fileName, buffer) {
     link.click();
     URL.revokeObjectURL(link.href);
 }
+
+// ---- ecriture en flux sur disque (File System Access API) ----
+// Sans flux, le recepteur empile jusqu'a 3 fichiers de 512 Mo en tas WASM. Avec flux, les
+// blocs WebRTC sont ecrits DIRECTEMENT en JS (aucun passage par C#) et les blocs du relais
+// traversent l'interop sans jamais etre accumules. Le picker exige une activation utilisateur:
+// c'est le clic sur « Enregistrer dans un dossier » (pickSaveDirectory) qui l'obtient UNE fois;
+// les fichiers suivants reutilisent le handle sans geste supplementaire. Sans API (Firefox,
+// Safari, http simple) ou sans choix d'abord, chaque appel retourne false: voie memoire inchangee.
+const streamers = {};
+const STREAM_PROGRESS_INTERVAL = 2 * 1024 * 1024;
+let saveDirHandle = null;
+
+window.pickSaveDirectory = async function () {
+    if (typeof window.showDirectoryPicker !== "function") {
+        return false;
+    }
+    try {
+        saveDirHandle = await window.showDirectoryPicker({ mode: "readwrite" });
+        return true;
+    } catch (error) {
+        return false;
+    }
+};
+
+window.isStreamDirPicked = () => saveDirHandle !== null;
+
+window.openFileStream = async function (fileId, fileName) {
+    if (!saveDirHandle || streamers[fileId]) {
+        return false;
+    }
+    try {
+        // createWritable() tronque le fichier existant par defaut (keepExistingData:false).
+        const handle = await saveDirHandle.getFileHandle(fileName, { create: true });
+        const writable = await handle.createWritable();
+        streamers[fileId] = {
+            handle,
+            writable,
+            writer: writable.getWriter(),
+            receivedBytes: 0,
+            lastReported: 0,
+            writeChain: Promise.resolve(),
+            writeError: null,
+        };
+        return true;
+    } catch (error) {
+        return false;
+    }
+};
+
+// Bloc WebRTC recu: ecriture binaire directe + progression cadencee vers C#.
+function handleStreamedChunk(fileId, uint8) {
+    const s = streamers[fileId];
+    s.writeChain = s.writeChain
+        .then(() => s.writer.write(uint8))
+        .catch(error => { s.writeError = String(error && error.message ? error.message : error); });
+    s.receivedBytes += uint8.byteLength;
+    if (s.receivedBytes - s.lastReported >= STREAM_PROGRESS_INTERVAL || s.writeError) {
+        s.lastReported = s.receivedBytes;
+        dotNetHelper.invokeMethodAsync("FileChunkStreamed", fileId, s.receivedBytes);
+    }
+}
+
+// Bloc arrivant par le relais C# (chunkB64 = byte[] marshalle en base64).
+window.streamFileChunkB64 = async function (fileId, chunkB64) {
+    const s = streamers[fileId];
+    if (!s) {
+        return false;
+    }
+    const bytes = bytesFromInterop(chunkB64);
+    s.writeChain = s.writeChain
+        .then(() => s.writer.write(bytes))
+        .catch(error => { s.writeError = String(error && error.message ? error.message : error); });
+    await s.writeChain;
+    return true;
+};
+
+// Ferme le flux et re-hache le fichier depuis le disque (WebCrypto natif, 1 seule montee
+// en memoire ponctuelle). Retourne le SHA-1 hex minuscule, ou null si le flux a echoue.
+window.closeAndHashStream = async function (fileId) {
+    const s = streamers[fileId];
+    if (!s) {
+        return null;
+    }
+    delete streamers[fileId];
+    await s.writeChain;
+    if (s.writeError) {
+        try { await s.writer.close(); } catch (ignored) { }
+        return null;
+    }
+    try {
+        await s.writer.close();
+        const file = await s.handle.getFile();
+        const digest = await window.crypto.subtle.digest("SHA-1", await file.arrayBuffer());
+        const view = new Uint8Array(digest);
+        let hex = "";
+        for (let i = 0; i < view.length; i++) {
+            const byte = view[i];
+            if (byte < 16) hex += "0";
+            hex += byte.toString(16);
+        }
+        return hex;
+    } catch (error) {
+        return null;
+    }
+};
+
+// Cas particulier: fichier de 0 octet (aucun bloc binaire emis) => fermer et hacher quand meme.
+window.closeEmptyStream = async function (fileId) {
+    return await window.closeAndHashStream(fileId);
+};
+
+window.disposeFileStream = async function (fileId) {
+    const s = streamers[fileId];
+    if (!s) {
+        return;
+    }
+    delete streamers[fileId];
+    try { await s.writer.abort(); } catch (ignored) { }
+};

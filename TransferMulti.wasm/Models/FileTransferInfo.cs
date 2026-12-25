@@ -1,4 +1,4 @@
-﻿namespace TransferMulti.wasm.Models;
+namespace TransferMulti.wasm.Models;
 
 internal class FileTransferInfo : FileMetadata
 {
@@ -9,6 +9,7 @@ internal class FileTransferInfo : FileMetadata
     public double UploadProgress { get; set; }
     public bool Succeed { get; set; }
     public string Message { get; set; } = "";
+    public bool StreamedToDisk { get; set; }
     public object LockObject { get; } = new();
 }
 

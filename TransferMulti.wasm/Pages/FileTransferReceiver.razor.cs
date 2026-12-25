@@ -37,6 +37,7 @@ namespace TransferMulti.wasm.Pages
 
             _initialized = true;
             Logger.LogInformation("准备初始化接收端模块，房间号: {RoomId}", RoomId);
+            _streamReceivedFiles = Configuration.GetValue<bool>("StreamReceivedFiles");
 
             _hub = new HubConnectionBuilder()
                 .WithUrl($"{Configuration["TransferMulti.srv"]}/file-transfer-hub")
@@ -54,6 +55,8 @@ namespace TransferMulti.wasm.Pages
             _channel.FileMetadataArrived += OnReceiveFileInfo;
             _channel.FileDataArrived += OnFileReceivingAsync;
             _channel.FileReceiveComplete += OnFileReceived;
+            _channel.ChunkStreamedProgress += OnFileChunkStreamedAsync;
+            _channel.StreamVerificationArrived += OnFileStreamVerifiedAsync;
 
             _hub.On("ReceiveSwitchConnectionType", async () =>
             {
@@ -99,12 +102,46 @@ namespace TransferMulti.wasm.Pages
             _ = InvokeAsync(StateHasChanged);
         }
 
+        private bool _streamReceivedFiles;
+        private bool _diskStreamOn;
+
+        /// <summary>Le clic utilisateur obtient l'activation necessaire au picker de dossier;
+        /// ensuite chaque fichier recoit un handle sans geste supplementaire.</summary>
+        private async Task EnableDiskStreamAsync()
+        {
+            try
+            {
+                _diskStreamOn = await JSRuntime.InvokeAsync<bool>("pickSaveDirectory");
+            }
+            catch (Exception ex) when (ex is JSException or OperationCanceledException)
+            {
+                Logger.LogWarning(ex, "Selection du dossier d'enregistrement impossible");
+                _diskStreamOn = false;
+            }
+
+            await InvokeAsync(StateHasChanged);
+        }
+
         private async Task OnReceiveFileInfo(string fileId, string fileInfo)
         {
             var metadata = JsonSerializer.Deserialize<FileMetadata>(fileInfo);
             if (metadata is null)
             {
                 return;
+            }
+
+            // Tenter le flux disque (dossier choisi prealablement) ; echec => voie memoire.
+            var streamed = false;
+            if (_streamReceivedFiles && _diskStreamOn)
+            {
+                try
+                {
+                    streamed = await JSRuntime.InvokeAsync<bool>("openFileStream", fileId, metadata.FileName);
+                }
+                catch (Exception ex) when (ex is JSException or OperationCanceledException)
+                {
+                    Logger.LogWarning(ex, "Ouverture du flux disque impossible pour {FileName}", metadata.FileName);
+                }
             }
 
             // 预先分配精确大小的 byte[]，避免 List<byte> 的扩容开销
@@ -114,13 +151,16 @@ namespace TransferMulti.wasm.Pages
                 FileName = metadata.FileName,
                 FileSize = metadata.FileSize,
                 SHA1 = metadata.SHA1,
-                FileContext = metadata.FileSize > 0 ? new byte[(int)metadata.FileSize] : [],
+                FileContext = streamed ? null : (metadata.FileSize > 0 ? new byte[(int)metadata.FileSize] : []),
                 ReceivedBytes = 0,
+                StreamedToDisk = streamed,
                 State = FileTransferStateEnum.Sending
             };
 
             _files[fileId] = file;
-            Logger.LogInformation("开始接收文件: {FileName} ({FileSize} bytes)", metadata.FileName, metadata.FileSize);
+            Logger.LogInformation(streamed
+                ? "Réception en flux disque: {FileName} ({FileSize} bytes)"
+                : "开始接收文件: {FileName} ({FileSize} bytes)", metadata.FileName, metadata.FileSize);
             await InvokeAsync(StateHasChanged);
         }
 
@@ -128,6 +168,38 @@ namespace TransferMulti.wasm.Pages
         {
             if (!_files.TryGetValue(fileId, out var file) || file.State != FileTransferStateEnum.Sending)
             {
+                return;
+            }
+
+            // Voie relais en mode flux : le bloc part sur disque via le JS, il n'est jamais
+            // empile dans le tas WASM (FileContext reste null).
+            if (file.StreamedToDisk)
+            {
+                try
+                {
+                    await JSRuntime.InvokeVoidAsync("streamFileChunkB64", fileId, buffer);
+                }
+                catch (Exception ex) when (ex is JSException or OperationCanceledException)
+                {
+                    Logger.LogWarning(ex, "Échec d'ecriture en flux pour {FileName}", file.FileName);
+                    file.State = FileTransferStateEnum.Fail;
+                    file.Message = "Échec d'ecriture sur disque.";
+                    await InvokeAsync(StateHasChanged);
+                    return;
+                }
+
+                file.ReceivedBytes += buffer.Length;
+                file.TransferProgress = file.FileSize == 0
+                    ? 100
+                    : (double)file.ReceivedBytes / file.FileSize * 100;
+
+                var streamedNow = DateTime.UtcNow;
+                if (streamedNow - _lastProgressRenderUtc >= ProgressRenderInterval)
+                {
+                    _lastProgressRenderUtc = streamedNow;
+                    await InvokeAsync(StateHasChanged);
+                }
+
                 return;
             }
 
@@ -158,6 +230,25 @@ namespace TransferMulti.wasm.Pages
                 return;
             }
 
+            // Relais + flux : la cloture/hachage n'a pas encore eu lieu (pas de message
+            // fileSent JS cote relais) ; on la declenche ici.
+            if (file.StreamedToDisk)
+            {
+                string? hash = null;
+                try
+                {
+                    hash = await JSRuntime.InvokeAsync<string?>("closeAndHashStream", fileId);
+                }
+                catch (Exception ex) when (ex is JSException or OperationCanceledException)
+                {
+                    Logger.LogWarning(ex, "Fermeture du flux impossible pour {FileName}", file.FileName);
+                }
+
+                ApplyStreamVerification(file, hash);
+                await InvokeAsync(StateHasChanged);
+                return;
+            }
+
             Logger.LogInformation("文件接收完成，校验哈希: {FileName}", file.FileName);
             var sha1 = await HashServiceFactory.Create(HashTypeEnum.SHA1).ComputeHashAsync(file.FileContext!, false);
             file.Succeed = file.SHA1 == sha1;
@@ -177,11 +268,58 @@ namespace TransferMulti.wasm.Pages
             await InvokeAsync(StateHasChanged);
         }
 
+        private Task OnFileChunkStreamedAsync(string fileId, long receivedBytes)
+        {
+            if (_files.TryGetValue(fileId, out var file) && file.State == FileTransferStateEnum.Sending)
+            {
+                file.ReceivedBytes = receivedBytes;
+                file.TransferProgress = file.FileSize == 0
+                    ? 100
+                    : (double)receivedBytes / file.FileSize * 100;
+                _ = InvokeAsync(StateHasChanged);
+            }
+
+            return Task.CompletedTask;
+        }
+
+        private Task OnFileStreamVerifiedAsync(string fileId, string? sha1)
+        {
+            if (_files.TryGetValue(fileId, out var file) && file.State == FileTransferStateEnum.Sending)
+            {
+                ApplyStreamVerification(file, sha1);
+                _ = InvokeAsync(StateHasChanged);
+            }
+
+            return Task.CompletedTask;
+        }
+
+        private void ApplyStreamVerification(FileTransferInfo file, string? sha1)
+        {
+            file.Succeed = sha1 is not null && string.Equals(sha1, file.SHA1, StringComparison.OrdinalIgnoreCase);
+            file.Message = file.Succeed ? "Enregistre sur disque" : "Échec de la vérification (flux disque)";
+            file.State = FileTransferStateEnum.Sent;
+            file.TransferProgress = 100;
+            if (file.Succeed)
+            {
+                Logger.LogInformation("Flux disque verifie: {FileName}", file.FileName);
+            }
+            else
+            {
+                Logger.LogWarning("Flux disque non verifie: {FileName}", file.FileName);
+            }
+        }
+
         private async Task DownloadFileAsync(string fileName)
         {
             var file = _files.Values.FirstOrDefault(x => x.FileName == fileName);
             if (file is not null)
             {
+                if (file.StreamedToDisk)
+                {
+                    await Dialog.ShowMessageBoxAsync("Deja enregistre", $"Le fichier «{fileName}» a ete ecrit directement dans le dossier choisi.");
+                    return;
+                }
+
                 try
                 {
                     await JSRuntime.InvokeVoidAsync("saveToFileWithBufferAndName", fileName, file.FileContext!);
