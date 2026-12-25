@@ -90,6 +90,10 @@ public sealed class WebRtcSignalingChannel : IDisposable
     /// <summary>Cote emetteur : declenche l'offer WebRTC (appele quand le receveur rejoint la salle).</summary>
     public Task StartSenderNegotiationAsync() => InvokeJsLoggedAsync("createSenderConnection");
 
+    /// <summary>Contrat hub verrouille par test : la methode ICE relayee depend du role.</summary>
+    public static string GetIceCandidateHubMethod(WebRtcRole role)
+        => role == WebRtcRole.Sender ? "SendSenderIceCandidate" : "SendReceiverIceCandidate";
+
     private Task InvokeJsLoggedAsync(string identifier, params object?[] args)
         => JsInteropGuard.InvokeVoidLoggedAsync(_jsRuntime, _logger, identifier, args);
 
@@ -99,7 +103,7 @@ public sealed class WebRtcSignalingChannel : IDisposable
     public async Task SendIceCandidateToServer(string candidate)
     {
         _logger.LogDebug("发送 ICE 候选到服务器");
-        var hubMethod = _role == WebRtcRole.Sender ? "SendSenderIceCandidate" : "SendReceiverIceCandidate";
+        var hubMethod = GetIceCandidateHubMethod(_role);
         var result = await _hub.InvokeAsync<string>(hubMethod, RoomId, candidate);
         _logger.LogDebug("服务器响应: {Result}", result);
     }
