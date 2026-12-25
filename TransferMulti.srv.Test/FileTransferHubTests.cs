@@ -79,6 +79,53 @@ public sealed class FileTransferHubTests : IDisposable
     }
 
     [Fact]
+    public async Task JoinConversationAsync_ConcurrentJoins_OnlyOneReceiverWins()
+    {
+        var clients = new RecordingHubCallerClients();
+        var senderHub = CreateHub("sender-1", clients);
+        var roomId = await senderHub.CreateConversationAsync();
+        clients.Invocations.Clear();
+
+        var results = await Task.WhenAll(
+            CreateHub("receiver-a", clients).JoinConversationAsync(roomId),
+            CreateHub("receiver-b", clients).JoinConversationAsync(roomId));
+
+        Assert.Equal(1, results.Count(result => result == "ok"));
+        Assert.Equal(1, results.Count(result => result == "对话已被占用"));
+        var notification = Assert.Single(clients.Invocations);
+        Assert.Equal("ReceiverJoined", notification.Method);
+    }
+
+    [Fact]
+    public async Task OnDisconnectedAsync_WhenSenderLeaves_RoomBecomesUnavailable()
+    {
+        var clients = new RecordingHubCallerClients();
+        var senderHub = CreateHub("sender-1", clients);
+        var roomId = await senderHub.CreateConversationAsync();
+
+        await CreateHub("sender-1", clients).OnDisconnectedAsync(null);
+
+        var result = await CreateHub("receiver-1", clients).JoinConversationAsync(roomId);
+        Assert.Equal("对话不存在", result);
+    }
+
+    [Fact]
+    public async Task OnDisconnectedAsync_WhenReceiverLeaves_RoomAcceptsANewReceiver()
+    {
+        var clients = new RecordingHubCallerClients();
+        var senderHub = CreateHub("sender-1", clients);
+        var roomId = await senderHub.CreateConversationAsync();
+        Assert.Equal("ok", await CreateHub("receiver-1", clients).JoinConversationAsync(roomId));
+
+        await CreateHub("receiver-1", clients).OnDisconnectedAsync(null);
+        clients.Invocations.Clear();
+
+        Assert.Equal("ok", await CreateHub("receiver-2", clients).JoinConversationAsync(roomId));
+        var notification = Assert.Single(clients.Invocations);
+        Assert.Equal("ReceiverJoined", notification.Method);
+    }
+
+    [Fact]
     public async Task SendSenderIceCandidateAsync_WhenReceiverJoined_ForwardsCandidateToReceiver()
     {
         var (hub, clients, roomId) = await CreateJoinedConversationAsync();

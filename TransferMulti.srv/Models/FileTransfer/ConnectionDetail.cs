@@ -1,10 +1,13 @@
-﻿namespace TransferMulti.srv.Models.FileTransfer;
+namespace TransferMulti.srv.Models.FileTransfer;
 internal class ConnectionDetail
 {
     public int RoomId { get; set; }
     public SenderInfo Sender { get; set; }
     public ReceiverInfo? Receiver { get; set; }
     public DateTime ExpirationTime { get; set; }
+
+    /// <summary>Verrou par salle : rend atomique le couple (controle « libre » / affectation du receveur).</summary>
+    public object SyncRoot { get; } = new();
     public ConnectionDetail(int roomId, SenderInfo sender, ReceiverInfo? receiver, DateTime? expiration)
     {
         RoomId = roomId;

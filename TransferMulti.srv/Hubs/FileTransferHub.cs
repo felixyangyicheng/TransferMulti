@@ -34,17 +34,48 @@ public class FileTransferHub : Hub
     [HubMethodName("JoinConversation")]
     public async Task<string> JoinConversationAsync(int conversationId)
     {
+        CleanExpiredRooms();
+
         if (!Connections.TryGetValue(conversationId, out var connection))
             return "对话不存在";
 
-        if (connection.Receiver != null)
-            return "对话已被占用";
+        // Sans verrou, deux receveurs arrives en parallel passent tous les deux le test
+        // « Receiver != null » et le second ecrase la connexion du premier (client laisse pendant).
+        lock (connection.SyncRoot)
+        {
+            if (connection.Receiver != null)
+                return "对话已被占用";
 
-        connection.Receiver = new ReceiverInfo(Context.ConnectionId);
-        connection.ExpirationTime = DateTime.Now.Add(RoomExpiration);
+            connection.Receiver = new ReceiverInfo(Context.ConnectionId);
+            connection.ExpirationTime = DateTime.Now.Add(RoomExpiration);
+        }
 
         await Clients.Client(connection.Sender.Id).SendAsync("ReceiverJoined", conversationId);
         return "ok";
+    }
+
+    public override Task OnDisconnectedAsync(Exception? exception)
+    {
+        // Nettoyage a la deconnexion : le depart de l'emetteur invalide la salle entiere,
+        // celui du receveur libere la place pour une nouvelle jointure. Sans cela, une salle
+        // orpheline reste reservee jusqu'a son expiration (5 min).
+        foreach (var (roomId, connection) in Connections)
+        {
+            lock (connection.SyncRoot)
+            {
+                if (connection.Sender.Id == Context.ConnectionId)
+                {
+                    Connections.TryRemove(roomId, out _);
+                }
+                else if (connection.Receiver?.Id == Context.ConnectionId)
+                {
+                    connection.Receiver = null;
+                    connection.ExpirationTime = DateTime.Now.Add(RoomExpiration);
+                }
+            }
+        }
+
+        return base.OnDisconnectedAsync(exception);
     }
 
     [HubMethodName("SendSenderIceCandidate")]
