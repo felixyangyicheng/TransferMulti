@@ -30,7 +30,14 @@ namespace TransferMulti.srv
                 });
             });
 
-            builder.Services.AddSignalR();
+            builder.Services.AddSignalR(options =>
+            {
+                // Sonde effectue sur le SDK 11 : la taille maximale de message recu vaut null
+                // (illimitee) cote serveur comme cote client. Le relais transporte des blocs de
+                // 256 Ko ; on borne explicitement a 1 Mo pour proteger la memoire du serveur
+                // contre un client qui enverrait des messages de taille arbitraire.
+                options.MaximumReceiveMessageSize = 1024 * 1024;
+            });
             builder.Services.AddEndpointsApiExplorer();
             builder.Services.AddSwaggerGen();
             builder.Services.AddHealthChecks();
