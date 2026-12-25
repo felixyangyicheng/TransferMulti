@@ -1,4 +1,4 @@
-﻿@inject IJSRuntime _jsRuntime
+@inject IJSRuntime _jsRuntime
 
 @if (_newVersionAvailable)
 {
@@ -18,10 +18,18 @@
 
     private async Task RegisterForUpdateAvailableNotification()
     {
-        await _jsRuntime.InvokeAsync<object>(
-            identifier: "registerForUpdateAvailableNotification",
-            DotNetObjectReference.Create(this),
-            nameof(OnUpdateAvailable));
+        try
+        {
+            // BL0010: la fonction JS ne retourne rien d'exploitable -> InvokeVoidAsync
+            await _jsRuntime.InvokeVoidAsync(
+                identifier: "registerForUpdateAvailableNotification",
+                DotNetObjectReference.Create(this),
+                nameof(OnUpdateAvailable));
+        }
+        catch (JSException)
+        {
+            // En developpement (pas de service-worker), l'enregistrement est optionnel.
+        }
     }
 
     [JSInvokable(nameof(OnUpdateAvailable))]

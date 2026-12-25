@@ -1,4 +1,4 @@
-﻿@page "/file-transfer"
+@page "/file-transfer"
 @using System.Diagnostics.CodeAnalysis
 @inject NavigationManager NavigationManager
 @inject IJSRuntime JSRuntime
@@ -52,7 +52,6 @@
 </MudPaper>
 @code
 {
-    [NotNull]
     private QRCodeScannerJsInterop? _qrCodeScannerJsInterop;
     private Action<string>? _onQrCodeScanAction;
     private string QRCodeString = "";
@@ -67,12 +66,16 @@
         _qrCodeScannerJsInterop = new QRCodeScannerJsInterop(JSRuntime);
         await _qrCodeScannerJsInterop.Init(_onQrCodeScanAction);
         Scanning = true;
-        StateHasChanged();
+        // BL0012: StateHasChanged inutile dans un gestionnaire d'evenement asynchrone (re-render automatique)
     }
 
     protected async Task StopQRScan()
     {
-        await _qrCodeScannerJsInterop.StopRecording();
+        if (_qrCodeScannerJsInterop is not null)
+        {
+            await _qrCodeScannerJsInterop.StopRecording();
+        }
+
         Scanning = false;
         StateHasChanged();
     }
@@ -82,9 +85,10 @@
 
 
         QRCodeString = code;
-        if (QRCodeString.Contains(Configuration["TransferMulti.srv"]))
+        var serverBase = Configuration["TransferMulti.srv"] ?? string.Empty;
+        if (QRCodeString.Contains(serverBase))
         {
-            QRCodeString = QRCodeString.Replace(Configuration["TransferMulti.srv"], "");
+            QRCodeString = QRCodeString.Replace(serverBase, string.Empty);
         }
         StateHasChanged();
         NavigationManager.NavigateTo(QRCodeString);

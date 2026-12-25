@@ -1,4 +1,4 @@
-﻿
+
 
 namespace TransferMulti.wasm.HashCheckService;
 public class HashServiceMD5 : IHashService
@@ -10,13 +10,29 @@ public class HashServiceMD5 : IHashService
     }
     public async Task<string> ComputeHashAsync(string text, bool isToUpper)
     {
-        var value = await _jSRuntime.InvokeAsync<string>("GetTextMD5", text);
+        string value;
+        try
+        {
+            value = await _jSRuntime.InvokeAsync<string>("GetTextMD5", text);
+        }
+        catch (JSException ex)
+        {
+            throw new InvalidOperationException("L'appel JS «GetTextMD5» a échoué (fonction indisponible).", ex);
+        }
         return value.ToUpperOrLower(isToUpper);
     }
 
     public async Task<string> ComputeHashAsync(byte[] buffer, bool isToUpper)
     {
-        var value = await _jSRuntime.InvokeAsync<string>("GetFileMD5", buffer);
+        string value;
+        try
+        {
+            value = await _jSRuntime.InvokeAsync<string>("GetFileMD5", buffer);
+        }
+        catch (JSException ex)
+        {
+            throw new InvalidOperationException("L'appel JS «GetFileMD5» a échoué (fonction indisponible).", ex);
+        }
         return value.ToUpperOrLower(isToUpper);
     }
 }

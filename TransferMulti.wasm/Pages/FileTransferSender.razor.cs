@@ -52,23 +52,23 @@ namespace TransferMulti.wasm.Pages
                 Logger.LogInformation("接收方已加入房间 {RoomId}", _roomId);
                 _isReceiverJoined = true;
                 await InvokeAsync(StateHasChanged);
-                await JSRuntime.InvokeVoidAsync("createSenderConnection");
+                await JsInteropGuard.InvokeVoidLoggedAsync(JSRuntime, Logger, "createSenderConnection");
             });
 
             _hub.On<string>("ReceiveReceiverIceCandidate", async candidate =>
             {
                 Logger.LogDebug("收到接收方 ICE 候选");
-                await JSRuntime.InvokeVoidAsync("receiveIceCandidate", candidate);
+                await JsInteropGuard.InvokeVoidLoggedAsync(JSRuntime, Logger, "receiveIceCandidate", candidate);
             });
 
             _hub.On<string>("ReceiveAnswer", async answer =>
             {
                 Logger.LogDebug("收到 WebRTC Answer");
-                await JSRuntime.InvokeVoidAsync("receiveAnswer", answer);
+                await JsInteropGuard.InvokeVoidLoggedAsync(JSRuntime, Logger, "receiveAnswer", answer);
             });
 
             await _hub.StartAsync();
-            await JSRuntime.InvokeVoidAsync("initialization", _objRef, Configuration["StunServer"]);
+            await JsInteropGuard.InvokeVoidLoggedAsync(JSRuntime, Logger, "initialization", _objRef, Configuration["StunServer"]);
 
             _roomId = await _hub.InvokeAsync<int>("CreateConversation");
             _qrValue = $"{NavigationManager.BaseUri}file-transfer/receiver/{_roomId}";
@@ -109,11 +109,23 @@ namespace TransferMulti.wasm.Pages
         private async Task SendFileWithWebRtcAsync(FileTransferInfo file)
         {
             // 控制消息只发送元数据；文件内容通过 file.Id 对应的独立 DataChannel 发送。
-            await JSRuntime.InvokeVoidAsync(
-                "sendFile",
-                file.Id,
-                CreateFileMetadataPayload(file),
-                file.FileContext!);
+            try
+            {
+                await JSRuntime.InvokeVoidAsync(
+                    "sendFile",
+                    file.Id,
+                    CreateFileMetadataPayload(file),
+                    file.FileContext!);
+            }
+            catch (JSException ex)
+            {
+                // L'envoi WebRTC echoue : on marque le fichier en echec puis on relance pour que
+                // la file (ParallelFileTransferQueue) poursuive avec les fichiers suivants.
+                Logger.LogWarning(ex, "Échec de l'envoi WebRTC de {FileName}", file.FileName);
+                file.State = FileTransferStateEnum.Fail;
+                file.Message = "Échec de l'envoi WebRTC.";
+                throw;
+            }
         }
 
         private async Task SendFileWithSignalRAsync(FileTransferInfo file, CancellationToken cancellationToken)

@@ -43,13 +43,13 @@ namespace TransferMulti.wasm.Pages
             _hub.On<string>("ReceiveSenderIceCandidate", async candidate =>
             {
                 Logger.LogDebug("收到发送方 ICE 候选");
-                await JSRuntime.InvokeVoidAsync("receiveIceCandidate", candidate);
+                await JsInteropGuard.InvokeVoidLoggedAsync(JSRuntime, Logger, "receiveIceCandidate", candidate);
             });
 
             _hub.On<string>("ReceiveOffer", async offer =>
             {
                 Logger.LogDebug("收到 WebRTC Offer");
-                await JSRuntime.InvokeVoidAsync("createReceiverConnection", offer);
+                await JsInteropGuard.InvokeVoidLoggedAsync(JSRuntime, Logger, "createReceiverConnection", offer);
             });
 
             _hub.On("ReceiveSwitchConnectionType", async () =>
@@ -75,7 +75,7 @@ namespace TransferMulti.wasm.Pages
             });
 
             await _hub.StartAsync();
-            await JSRuntime.InvokeVoidAsync("initialization", _objRef, Configuration["StunServer"]);
+            await JsInteropGuard.InvokeVoidLoggedAsync(JSRuntime, Logger, "initialization", _objRef, Configuration["StunServer"]);
 
             var result = await _hub.InvokeAsync<string>("JoinConversation", RoomId);
             if (result != "ok")
@@ -208,7 +208,15 @@ namespace TransferMulti.wasm.Pages
             var file = _files.Values.FirstOrDefault(x => x.FileName == fileName);
             if (file is not null)
             {
-                await JSRuntime.InvokeVoidAsync("saveToFileWithBufferAndName", fileName, file.FileContext!);
+                try
+                {
+                    await JSRuntime.InvokeVoidAsync("saveToFileWithBufferAndName", fileName, file.FileContext!);
+                }
+                catch (JSException ex)
+                {
+                    Logger.LogWarning(ex, "Échec du téléchargement JS de {FileName}", fileName);
+                    await Dialog.ShowMessageBox("Échec du téléchargement", $"Le fichier «{fileName}» n'a pas pu être sauvegardé.", yesText: "Confirmer");
+                }
             }
         }
 
