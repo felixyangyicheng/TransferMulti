@@ -43,9 +43,14 @@
                     <MudText Style="text-align: center;" Typo="Typo.body1">@QRCodeString</MudText>
 
                 </MudCardContent>
-                <MudCardActions Class="d-flex align-center justify-space-between">
-                    <QRCodeScanner Width="350" />
-                </MudCardActions>
+                @* Monte le scanner uniquement au clic: l'interop JS (jsQR + camera) exige
+                   le DOM #canvas du composant, donc Init est decale en OnAfterRenderAsync. *@
+                @if (Scanning)
+                {
+                    <MudCardActions Class="d-flex align-center justify-space-between">
+                        <QRCodeScanner Width="350" />
+                    </MudCardActions>
+                }
             </MudCard>
         </MudPaper>
     </MudContainer>
@@ -56,15 +61,42 @@
     private Action<string>? _onQrCodeScanAction;
     private string QRCodeString = "";
     private bool Scanning = false;
+    private bool _pendingScanInit;
+
     protected override async Task OnInitializedAsync()
     {
         await base.OnInitializedAsync();
     }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        await base.OnAfterRenderAsync(firstRender);
+
+        if (_pendingScanInit && _qrCodeScannerJsInterop is not null && _onQrCodeScanAction is not null)
+        {
+            _pendingScanInit = false;
+            try
+            {
+                // Composant monte : l'initialisation JS (import jsQR + getUserMedia)
+                // peut desormais adresser l'element #canvas rendu par <QRCodeScanner>.
+                await _qrCodeScannerJsInterop.Init(_onQrCodeScanAction);
+            }
+            catch (Exception ex) when (ex is JSException or OperationCanceledException)
+            {
+                // Camera refusee/indisponible : demonter le scanner sans casser la page.
+                _ = ex;
+                Scanning = false;
+                _qrCodeScannerJsInterop = null;
+                StateHasChanged();
+            }
+        }
+    }
+
     protected async Task StartQRScan()
     {
         _onQrCodeScanAction = async(code) =>await OnQrCodeScanOk(code);
         _qrCodeScannerJsInterop = new QRCodeScannerJsInterop(JSRuntime);
-        await _qrCodeScannerJsInterop.Init(_onQrCodeScanAction);
+        _pendingScanInit = true;
         Scanning = true;
         // BL0012: StateHasChanged inutile dans un gestionnaire d'evenement asynchrone (re-render automatique)
     }
