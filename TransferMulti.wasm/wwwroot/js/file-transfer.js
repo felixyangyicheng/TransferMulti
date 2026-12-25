@@ -11,14 +11,27 @@ const bootstrapChannelId = "bootstrap";
 // 256 Ko par bloc (les DataChannel SCTP fragmentent en interne depuis les navigateurs
 // modernes) : aligne sur la taille du relais SignalR et divise par 16 le nombre
 // de frame/envoi par rapport aux anciens blocs de 16 Ko.
-const CHUNK_SIZE = 256 * 1024;
-const MAX_BUFFERED_AMOUNT = CHUNK_SIZE * 4;   // contre-pression a ~1 Mo en attente
-const PROGRESS_REPORT_INTERVAL = 2 * 1024 * 1024; // rapport FileSending: 1 x / 2 Mo (et final)
+// Valeurs par defaut, surchargeables par l'appel C# initialization(..., transportOptions)
+// (section « Transport » des appsettings du client).
+let CHUNK_SIZE = 256 * 1024;
+let MAX_BUFFERED_AMOUNT = CHUNK_SIZE * 4;   // contre-pression a ~1 Mo en attente
+let PROGRESS_REPORT_INTERVAL = 2 * 1024 * 1024; // rapport FileSending: 1 x / 2 Mo (et final)
 const SEND_INTERVAL = 10;
 
-async function initialization(dotNetHelperValue, stunServerValue) {
+async function initialization(dotNetHelperValue, stunServerValue, transportOptions) {
     dotNetHelper = dotNetHelperValue;
     stunServer = stunServerValue;
+    if (transportOptions) {
+        if (transportOptions.chunkBytes > 0) {
+            CHUNK_SIZE = transportOptions.chunkBytes;
+        }
+        if (transportOptions.maxBufferedBytes > 0) {
+            MAX_BUFFERED_AMOUNT = transportOptions.maxBufferedBytes;
+        }
+        if (transportOptions.progressIntervalBytes > 0) {
+            PROGRESS_REPORT_INTERVAL = transportOptions.progressIntervalBytes;
+        }
+    }
 }
 
 function configurePeerConnection(connection) {
@@ -271,7 +284,6 @@ function saveToFileWithBufferAndName(fileName, buffer) {
 // les fichiers suivants reutilisent le handle sans geste supplementaire. Sans API (Firefox,
 // Safari, http simple) ou sans choix d'abord, chaque appel retourne false: voie memoire inchangee.
 const streamers = {};
-const STREAM_PROGRESS_INTERVAL = 2 * 1024 * 1024;
 let saveDirHandle = null;
 
 window.pickSaveDirectory = async function () {
@@ -318,7 +330,7 @@ function handleStreamedChunk(fileId, uint8) {
         .then(() => s.writer.write(uint8))
         .catch(error => { s.writeError = String(error && error.message ? error.message : error); });
     s.receivedBytes += uint8.byteLength;
-    if (s.receivedBytes - s.lastReported >= STREAM_PROGRESS_INTERVAL || s.writeError) {
+    if (s.receivedBytes - s.lastReported >= PROGRESS_REPORT_INTERVAL || s.writeError) {
         s.lastReported = s.receivedBytes;
         dotNetHelper.invokeMethodAsync("FileChunkStreamed", fileId, s.receivedBytes);
     }

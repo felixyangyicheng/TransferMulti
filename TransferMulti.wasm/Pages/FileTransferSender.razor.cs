@@ -13,13 +13,24 @@ namespace TransferMulti.wasm.Pages
 {
     public partial class FileTransferSender : IDisposable
     {
-        // 同时最多发送 3 个文件；这个值会创建 3 个并行 worker。
-        private const int MaxParallelTransfers = 3;
-        private const int ChunkSize = 256 * 1024;       // SignalR 中继分块大小 256KB（原 16KB，减少信令开销）
-        // Rendu de progres cadence : 1 rendu / 8 blocs (~2 Mo) au lieu de chaque bloc de 256 Ko.
-        private const int UiRefreshEveryChunks = 8;
+        // Defauts de la section « Transport » des appsettings (les valeurs de configuration
+        // prennent le dessus si presentes).
+        private const int DefaultMaxParallelTransfers = 3;   // 3 workers paralleles
+        private const int DefaultRelayChunkBytes = 256 * 1024;   // relais SignalR (etalon: 16KB historiquement)
+        private const int DefaultUiRefreshEveryChunks = 8;       // 1 rendu / 8 blocs (~2 Mo)
         private const long MaxBrowserFileSize = 512_000L * 1000;
-        private const int StreamReadBufferSize = 64 * 1024; // 读取浏览器文件时的缓冲区大小
+        private const int DefaultReadBufferBytes = 64 * 1024;    // lecture fichier navigateur
+        private const int DefaultWebRtcChunkBytes = 256 * 1024;  // bloc DataChannel (fragmentation SCTP)
+        private const int DefaultJsMaxBufferedBytes = 1024 * 1024; // contre-pression DataChannel
+        private const int DefaultJsProgressIntervalBytes = 2 * 1024 * 1024; // rapport FileSending
+
+        private int _maxParallelTransfers = DefaultMaxParallelTransfers;
+        private int _relayChunkBytes = DefaultRelayChunkBytes;
+        private int _uiRefreshEveryChunks = DefaultUiRefreshEveryChunks;
+        private int _readBufferBytes = DefaultReadBufferBytes;
+        private int _webrtcChunkBytes = DefaultWebRtcChunkBytes;
+        private int _jsMaxBufferedBytes = DefaultJsMaxBufferedBytes;
+        private int _jsProgressIntervalBytes = DefaultJsProgressIntervalBytes;
 
         private bool _isLoading;
         private int _roomId;
@@ -44,6 +55,7 @@ namespace TransferMulti.wasm.Pages
         {
             await base.OnInitializedAsync();
             Logger.LogInformation("准备初始化发送端房间...");
+            ReadTransportSettings();
 
             _hub = new HubConnectionBuilder()
                 .WithUrl($"{Configuration["TransferMulti.srv"]}/file-transfer-hub")
@@ -53,7 +65,15 @@ namespace TransferMulti.wasm.Pages
 
             // La signalisation WebRTC (ICE/Offer/Answer + module JS) est deleguee au canal partage.
             _channel = new WebRtcSignalingChannel(
-                _hub, JSRuntime, Configuration["StunServer"] ?? string.Empty, WebRtcRole.Sender, Logger);
+                _hub, JSRuntime, Configuration["StunServer"] ?? string.Empty, WebRtcRole.Sender, Logger)
+            {
+                JsInitTransportOptions = new
+                {
+                    chunkBytes = _webrtcChunkBytes,
+                    maxBufferedBytes = _jsMaxBufferedBytes,
+                    progressIntervalBytes = _jsProgressIntervalBytes,
+                },
+            };
             _channel.PeerConnected += OnPeerConnected;
             _channel.SendProgress += OnSendProgressAsync;
             _channel.SendComplete += OnSendCompleteAsync;
@@ -73,9 +93,20 @@ namespace TransferMulti.wasm.Pages
             _qrValue = $"{NavigationManager.BaseUri}file-transfer/receiver/{_roomId}";
             RefreshQrImage();
 
-            _transferQueue = new ParallelFileTransferQueue(_files, MaxParallelTransfers);
+            _transferQueue = new ParallelFileTransferQueue(_files, _maxParallelTransfers);
             StartQueueWorkers();
             Logger.LogInformation("等待接收方加入，房间号: {RoomId}", _roomId);
+        }
+
+        private void ReadTransportSettings()
+        {
+            _maxParallelTransfers = Configuration.GetValue("Transport:MaxParallelTransfers", DefaultMaxParallelTransfers);
+            _relayChunkBytes = Configuration.GetValue("Transport:RelayChunkBytes", DefaultRelayChunkBytes);
+            _uiRefreshEveryChunks = Configuration.GetValue("Transport:UiRefreshEveryChunks", DefaultUiRefreshEveryChunks);
+            _readBufferBytes = Configuration.GetValue("Transport:ReadBufferBytes", DefaultReadBufferBytes);
+            _webrtcChunkBytes = Configuration.GetValue("Transport:WebRtcChunkBytes", DefaultWebRtcChunkBytes);
+            _jsMaxBufferedBytes = Configuration.GetValue("Transport:JsMaxBufferedBytes", DefaultJsMaxBufferedBytes);
+            _jsProgressIntervalBytes = Configuration.GetValue("Transport:JsProgressIntervalBytes", DefaultJsProgressIntervalBytes);
         }
 
         private string? _qrImageBase64;
@@ -159,12 +190,12 @@ namespace TransferMulti.wasm.Pages
             var fileSize = file.FileContext!.Length;
             var totalBytesSent = 0L;
             var chunkIndex = 0;
-            for (var offset = 0; offset < fileSize; offset += ChunkSize)
+            for (var offset = 0; offset < fileSize; offset += _relayChunkBytes)
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
                 var remainingBytes = fileSize - offset;
-                var chunkToSend = (int)Math.Min(ChunkSize, remainingBytes);
+                var chunkToSend = (int)Math.Min(_relayChunkBytes, remainingBytes);
                 var chunk = new byte[chunkToSend];
                 Buffer.BlockCopy(file.FileContext, offset, chunk, 0, chunkToSend);
 
@@ -178,7 +209,7 @@ namespace TransferMulti.wasm.Pages
                 // Le rendu de progres et la cession du thread UI sont cadences (1 sur 8 blocs) ;
                 // le rendu final a 100 % est emis en sortie de boucle. Les timers du navigateur
                 // ayant une granularity bien superieure a 1 ms, chaque chunk attendait bien plus.
-                if (++chunkIndex % UiRefreshEveryChunks == 0)
+                if (++chunkIndex % _uiRefreshEveryChunks == 0)
                 {
                     await InvokeAsync(StateHasChanged);
                     await Task.Delay(1, cancellationToken);
@@ -252,7 +283,7 @@ namespace TransferMulti.wasm.Pages
             while (totalRead < fileSize)
             {
                 var bytesRead = await stream.ReadAsync(fileBuffer, (int)totalRead,
-                    (int)Math.Min(StreamReadBufferSize, fileSize - totalRead));
+                    (int)Math.Min(_readBufferBytes, fileSize - totalRead));
                 if (bytesRead == 0) break;
 
                 totalRead += bytesRead;

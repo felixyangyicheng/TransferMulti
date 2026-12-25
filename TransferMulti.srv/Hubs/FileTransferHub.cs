@@ -8,7 +8,8 @@ namespace TransferMulti.srv.Hubs;
 public class FileTransferHub : Hub
 {
     private static readonly ConcurrentDictionary<int, ConnectionDetail> Connections = new();
-    private static readonly TimeSpan RoomExpiration = TimeSpan.FromMinutes(5);
+    // Réglages pilotés par la configuration (section « Rooms »), voir RoomSettings.
+    private static RoomSettings Settings => RoomSettings.Active;
 
     [HubMethodName("CreateConversation")]
     public Task<int> CreateConversationAsync()
@@ -17,9 +18,9 @@ public class FileTransferHub : Hub
 
         while (true)
         {
-            var conversationId = Random.Shared.Next(1000, 9999);
+            var conversationId = Random.Shared.Next(Settings.MinRoomId, Settings.MaxRoomId + 1);
             var sender = new SenderInfo(Context.ConnectionId);
-            var expiration = DateTime.Now.Add(RoomExpiration);
+            var expiration = DateTime.Now.AddMinutes(Settings.ExpirationMinutes);
             var connection = new ConnectionDetail(conversationId, sender, null, expiration);
 
             // La simultanéité des transferts ne doit pas être bloquée par la création de salle.
@@ -47,7 +48,7 @@ public class FileTransferHub : Hub
                 return "对话已被占用";
 
             connection.Receiver = new ReceiverInfo(Context.ConnectionId);
-            connection.ExpirationTime = DateTime.Now.Add(RoomExpiration);
+            connection.ExpirationTime = DateTime.Now.AddMinutes(Settings.ExpirationMinutes);
         }
 
         await Clients.Client(connection.Sender.Id).SendAsync("ReceiverJoined", conversationId);
@@ -70,7 +71,7 @@ public class FileTransferHub : Hub
                 else if (connection.Receiver?.Id == Context.ConnectionId)
                 {
                     connection.Receiver = null;
-                    connection.ExpirationTime = DateTime.Now.Add(RoomExpiration);
+                    connection.ExpirationTime = DateTime.Now.AddMinutes(Settings.ExpirationMinutes);
                 }
             }
         }

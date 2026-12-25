@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.SignalR;
 using TransferMulti.srv.Hubs;
+using TransferMulti.srv.Models.FileTransfer;
 using System.Collections.Concurrent;
 using System.Reflection;
 using System.Security.Claims;
@@ -243,6 +244,34 @@ public sealed class FileTransferHubTests : IDisposable
         Assert.Empty(clients.Invocations);
     }
 
+    [Fact]
+    public async Task CleanExpiredRooms_RemovesRoomsPastConfiguredExpiration()
+    {
+        var clients = new RecordingHubCallerClients();
+
+        // Salle dont l'expiration est deja depassee a la creation (reglage de test negatif).
+        RoomSettings.Active = new RoomSettings { ExpirationMinutes = -10 };
+        var staleRoomId = await CreateHub("sender-1", clients).CreateConversationAsync();
+
+        // La creation suivante declenche le nettoyage des salles expirees.
+        await CreateHub("sender-2", clients).CreateConversationAsync();
+
+        var result = await CreateHub("receiver-1", clients).JoinConversationAsync(staleRoomId);
+        Assert.Equal("对话不存在", result);
+    }
+
+    [Fact]
+    public async Task CreateConversationAsync_HonorsConfiguredIdRange()
+    {
+        RoomSettings.Active = new RoomSettings { MinRoomId = 4242, MaxRoomId = 4242 };
+        var clients = new RecordingHubCallerClients();
+        var hub = CreateHub("sender-1", clients);
+
+        var roomId = await hub.CreateConversationAsync();
+
+        Assert.Equal(4242, roomId);
+    }
+
     private static async Task<(FileTransferHub Hub, RecordingHubCallerClients Clients, int RoomId)> CreateJoinedConversationAsync()
     {
         var clients = new RecordingHubCallerClients();
@@ -277,6 +306,7 @@ public sealed class FileTransferHubTests : IDisposable
 
     private static void ClearRooms()
     {
+        RoomSettings.ResetToDefault();
         var field = typeof(FileTransferHub).GetField("Connections", BindingFlags.NonPublic | BindingFlags.Static);
         var connections = field?.GetValue(null) ?? throw new InvalidOperationException("Connections field was not found.");
         connections.GetType().GetMethod("Clear")?.Invoke(connections, null);

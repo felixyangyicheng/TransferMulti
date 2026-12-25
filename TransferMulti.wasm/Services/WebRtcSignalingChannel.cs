@@ -44,6 +44,9 @@ public sealed class WebRtcSignalingChannel : IDisposable
     /// <summary>Identifiant de salle ; doit etre positionne avant les echanges ICE.</summary>
     public int RoomId { get; set; }
 
+    /// <summary>Options de transport optionnelles transmises au module JS (null = defauts JS).</summary>
+    public object? JsInitTransportOptions { get; init; }
+
     public event Action? PeerConnected;
     public event Func<string, int, Task>? SendProgress;
     public event Func<string, Task>? SendComplete;
@@ -86,7 +89,7 @@ public sealed class WebRtcSignalingChannel : IDisposable
         await _hub.StartAsync();
 
         _selfRef = DotNetObjectReference.Create(this);
-        await InvokeJsLoggedAsync("initialization", _selfRef, _stunServer);
+        await InvokeJsLoggedAsync("initialization", _selfRef, _stunServer, JsInitTransportOptions);
     }
 
     /// <summary>Cote emetteur : declenche l'offer WebRTC (appele quand le receveur rejoint la salle).</summary>

@@ -38,18 +38,21 @@ namespace TransferMulti.wasm.Pages
             _initialized = true;
             Logger.LogInformation("准备初始化接收端模块，房间号: {RoomId}", RoomId);
             _streamReceivedFiles = Configuration.GetValue<bool>("StreamReceivedFiles");
+            _jsProgressIntervalBytes = Configuration.GetValue("Transport:JsProgressIntervalBytes", 2 * 1024 * 1024);
 
             _hub = new HubConnectionBuilder()
                 .WithUrl($"{Configuration["TransferMulti.srv"]}/file-transfer-hub")
                 .AddMessagePackProtocol()
                 .Build();
 
-            // Signalisation WebRTC delegatee au canal partage (receleur) ; les evenements
+            // Signalisation WebRTC delegatee au canal partage (receveur) ; les evenements
             // de fichiers restent propres a la page.
             _channel = new WebRtcSignalingChannel(
                 _hub, JSRuntime, Configuration["StunServer"] ?? string.Empty, WebRtcRole.Receiver, Logger)
             {
                 RoomId = RoomId,
+                // Le receveur ne recoit que des blocs : seule la cadence de progression sert ici.
+                JsInitTransportOptions = new { progressIntervalBytes = _jsProgressIntervalBytes },
             };
             _channel.PeerConnected += OnPeerConnected;
             _channel.FileMetadataArrived += OnReceiveFileInfo;
@@ -104,6 +107,7 @@ namespace TransferMulti.wasm.Pages
 
         private bool _streamReceivedFiles;
         private bool _diskStreamOn;
+        private int _jsProgressIntervalBytes = 2 * 1024 * 1024;
 
         /// <summary>Le clic utilisateur obtient l'activation necessaire au picker de dossier;
         /// ensuite chaque fichier recoit un handle sans geste supplementaire.</summary>
