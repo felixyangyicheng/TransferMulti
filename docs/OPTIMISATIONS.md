@@ -54,6 +54,12 @@ Document de suivi des optimisations realisees lors de la mise a niveau .NET 11
 | 35 | Extraction `WebRtcSignalingChannel`: signalisation ICE/Offer/Answer + callbacks JSInvokable communs emetteur/receveur | `cc26654` | fin de la duplication; un seul endroit de reglage |
 | 36 | Tests des contrats JS<->C# (hash + canal) et `node --check` des JS en CI | `c67cd3a` | suite 25 -> 36 tests |
 | 37 | Variante Native AOT (Dockerfile.aot alpine, `AOT Trial` Jenkins non bloquant, NoWarn IL2026 documente) | `be94701` | mesure de promotion sur l'agent |
+| 38 | (journal 3e passe + bilan wasm AOT/GC) | `ccdb47c`, `430ef8d` | wasm AOT mesure: +112 % de taille => reste optionnel |
+| 39 | Reception en flux disque (File System Access API, dossier choisi par clic; repli memoire integral) | `7262906` | memoire recepteur O(fichier)->O(chunk) |
+| 40 | Externalisation config: section « Rooms » (TTL + plage d'ids) et « Transport » (parcours C# + JS via initialization) | `c2b95d3` | reglable sans recompiler |
+| 41 | AOT serveur debara (NoWarn IL2104/IL3053 quand PublishAot) + smoke local binaire AOT: /health 200, negotiate MessagePack 200 | `8899ebd` | preuve runtime AOT obtenue hors agent |
+| 42 | Contrat de hachage JS + normalisation base64 en test node (6 vecteurs + API flux) execute en CI | `17b3f75` | JS sous test reel, pas seulement --check |
+| 43 | RoomRegistry singleton injectionne (etat des salles hors du hub, options IOptions, test d'atomicite 8 concurrents, fin des hacks reflexion dans les tests) | `ad82628` | 39/39 tests; hub -108 lignes |
 
 ## Evalues, volontairement non appliques
 
