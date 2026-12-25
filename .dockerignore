@@ -23,8 +23,9 @@
 **/values.dev.yaml
 LICENSE
 README.md
-!**/.gitignore
-!.git/HEAD
-!.git/config
-!.git/packed-refs
-!.git/refs/heads/**
+**/.git
+**/.gitignore
+**/.codegraph
+**/jenkins
+**/TransferMulti.wasm.Test
+**/TransferMulti.srv.Test

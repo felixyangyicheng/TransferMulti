@@ -43,10 +43,9 @@ pipeline {
         stage('Build Docker Image') {
             steps {
                 echo "--------------- Construction de l'image Docker ---------------"
-                dir(env.PROJECT_DIR) {
-                    sh "docker build -t transfer_multi_srv:${GITHASH} ."
-                    sh "docker tag transfer_multi_srv:${GITHASH} transfer_multi_srv:latest"
-                }
+                // Contexte racine (voir Dockerfile : couches de dependances + config partagee)
+                sh "docker build -f TransferMulti.srv/Dockerfile -t transfer_multi_srv:${GITHASH} ."
+                sh "docker tag transfer_multi_srv:${GITHASH} transfer_multi_srv:latest"
             }
         }
 
