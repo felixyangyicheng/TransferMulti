@@ -45,18 +45,30 @@ Document de suivi des optimisations realisees lors de la mise a niveau .NET 11
 | 30 | Convergence UI: BootstrapBlazor + ZXingBlazor + pages demo supprimes; <QRCode> remplace par QRCoder; enregistrements HttpClient morts retirés; CSS bouton MAJ autonome; CDN Font Awesome retire | `030c385` | _framework 5,6 -> 5,0 MB; _content 3,2 -> 1,8 MB; total 1re charge −36 % vs etat d'origine |
 | 31 | Cadencement des rendus de progression (envoi 1/8 blocs, lecture 1/32 tampons, reception 150 ms) | `399c52f` | −87 % de cycles de rendu pendant les transferts |
 
+## Troisieme passe: transport, architecture, tests, AOT
+
+| # | Sujet | Commit | Effet |
+|---|-------|--------|-------|
+| 33 | Voie WebRTC: **correction du bug des charges base64** (`new Uint8Array(chaine)` = tableau VIDE => fichiers de 0 octet par DataChannel!) + `bytesFromInterop`, blocs 16->256 Ko, progression 1 x / 2 Mo | `9e61bd5` | voie P2P finalmente fonctionnelle; −94 % d'appels interop |
+| 34 | Scanner QR monte a la demande (`@if (Scanning)`, Init en OnAfterRenderAsync, garde camera refusee) | `a5b9f52` | ni canvas ni CSS du composant au chargement |
+| 35 | Extraction `WebRtcSignalingChannel`: signalisation ICE/Offer/Answer + callbacks JSInvokable communs emetteur/receveur | `cc26654` | fin de la duplication; un seul endroit de reglage |
+| 36 | Tests des contrats JS<->C# (hash + canal) et `node --check` des JS en CI | `c67cd3a` | suite 25 -> 36 tests |
+| 37 | Variante Native AOT (Dockerfile.aot alpine, `AOT Trial` Jenkins non bloquant, NoWarn IL2026 documente) | `be94701` | mesure de promotion sur l'agent |
+
 ## Evalues, volontairement non appliques
 
 ### ~~BootstrapBlazor 10 -> 11~~ — sans objet
 La pile BootstrapBlazor complete a ete **supprimee** (etape 30) au profit de MudBlazor seul,
 rendant caduque l'attente d'une build Densen/BB compatible v11.
 
-### Native AOT cote serveur
-Non compilable en cross-OS depuis Windows (`Cross-OS native compilation is not supported`).
-A tenter dans un pipeline Jenkins tournant dans `mcr.microsoft.com/dotnet/sdk:11.0`
-(ou conteneur Linux) avec `-p:PublishAot=true -r linux-musl-x64`. Attention aux
-dependances reflexives (SignalR JSON, Swagger) qui exigeraient du source generation
-System.Text.Json. Le ReadyToRun (item 18) est le succedane immediat, sans contrainte d'agent.
+### Native AOT cote serveur — OUTILLE (etape 37), promotion en attente de smoke test
+`TransferMulti.srv/Dockerfile.aot` (RID linux-musl-x64, clang/lld apk, alpine:3.22 runtime,
+InvariantGlobalization) est compile a chaque pipeline par l'etape « AOT Trial » (build + taille
++ duree, image supprimee immediatement, `catchError`). Cross-OS impossible depuis Windows
+(constate), donc la mesure vient de l'agent. Promouvoir = remplacer la publication R2R du Dockerfile
+principal par celui de Dockerfile.aot apres validation manuelle (health + transfert relais).
+MessagePack est cote non-trim-safe (IL2026 ignore): nos arguments de hub sont des primitifs,
+seuls des types complexes transités par le hub necessiteraient du source generation STJ.
 
 ### WASM `WasmEnableThreads=true`
 Compile sans erreur en Release mais necessite des en-tetes COOP/COEP chez l'hebergeur
@@ -68,10 +80,18 @@ MudBlazor est desormais la seule pile UI; le QR d'invitation est genere par QRCo
 Reste eventuel a arbitrer cote produit: supprimer la dependance Bootstrap (classes `btn`
 residuelles dans UpdateAvailableDetector, remplacees par du CSS maison) — termine.
 
-### Performance — file d'attente mesuree restante
-- `RunAOTCompilation` WASM: a re-evaluer maintenant que le chargement initial est a ~6,8 MB
-  (taxe de taille ~60-80 % mais 2-4x de vitesse C#): benchmark requis avant adoption.
-- `GarbageMode` (dynamic vs defaut): a mesurer sur le parcours BlockCopy/512 Mo.
+### Performance — file d'attente restante (mesures requirent navigateur ou agent)
+- `RunAOTCompilation` WASM: bloque localement (workload `wasm-tools`: MSI demande une elevation
+  UAC impossible en session non admin; docker absent du poste). Recette sur l'agent:
+  ```bash
+  docker run --rm -v "$PWD:/src" -w /src mcr.microsoft.com/dotnet/sdk:11.0 \
+    bash -c "dotnet workload install wasm-tools && dotnet publish TransferMulti.wasm -c Release -p:RunAOTCompilation=true -o /out"
+  ```
+  Reference de taille brotli a battre: 5,0 MB (_framework). Decision: adopter si le bench
+  navigateur (rendus + file de transfert) gagne >= 30 % pour un surcout <= 80 %.
+- `GarbageMode`: `-p:GarbageMode=dynamic` compile et se publie sans erreur (verifie); le mode
+  est applique au demarrage du runtime mono, donc mesurable uniquement au navigateur. Le mode
+  dynamique etant deja le defaut mono (.NET 8+), le vrai levier a tester est `monolithic`.
 - Reception > ~200 Mo: streaming File System Access API (memoire O(fichier) -> O(chunk)).
 - Native AOT serveur: attend un agent Linux (ReadyToRun en place).
 
