@@ -28,7 +28,6 @@ namespace TransferMulti.wasm
                 client.BaseAddress = new Uri(builder.Configuration.GetValue<string>("TransferMulti.srv") ?? throw new ArgumentException());
             });
             builder.Services.AddMudServices();
-            builder.Services.AddMudMarkdownServices();
             await builder.Build().RunAsync();
         }
     }
