@@ -27,6 +27,12 @@ Document de suivi des optimisations realisees lors de la mise a niveau .NET 11
 | 17 | MudBlazor 9.17.0 (`ShowMessageBox` -> `ShowMessageBoxAsync`) | `8a8c4ea` |
 | 18 | Image serveur publiee Release + ReadyToRun linux-musl-x64 (avant: Debug!) | `5aff368` |
 | 19 | CodeGraph MCP + manifeste d'outil local epingle | `4db866c` |
+| 20 | (cette documentation + runbook Defender) | `d56d2e6` |
+| 21 | Purge de 7 restes de l'ancien decoupage/reprise (FileChunkService, FileCheckpointService, TransferCheckpoint, FileChunkInfo, HashAndSalt, SignTypeEnum, PlatformEnum) | `02727e3` |
+| 22 | Etape « Unit Tests » dans Jenkins: les tests tournent enfin en CI (SDK 11 conteneurise) | `3631cba` |
+| 23 | Couches Docker recalées (csproj puis restore) + contexte racine: l'image herite de Directory.Build.props et global.json | `cb62950` |
+| 24 | Hub: jointie atomique par verrou de salle, OnDisconnectedAsync, expiration purgee a la jointure + 3 tests (25/25) | `8d40b87` |
+| 25 | Pipeline client WASM: image Caddy (pre-compression, repli SPA, cache immutable cible), etape Jenkins, service compose, refs orphelines index.html et cles appsettings mortes retirees | `8325dfc`, `05629bc` |
 
 ## Evalues, volontairement non appliques
 
