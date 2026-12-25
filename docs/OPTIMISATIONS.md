@@ -34,15 +34,22 @@ Document de suivi des optimisations realisees lors de la mise a niveau .NET 11
 | 24 | Hub: jointie atomique par verrou de salle, OnDisconnectedAsync, expiration purgee a la jointure + 3 tests (25/25) | `8d40b87` |
 | 25 | Pipeline client WASM: image Caddy (pre-compression, repli SPA, cache immutable cible), etape Jenkins, service compose, refs orphelines index.html et cles appsettings mortes retirees | `8325dfc`, `05629bc` |
 
+## Deuxieme passe: optimisations de performance mesurees
+
+| # | Sujet | Commit | Mesure |
+|---|-------|--------|--------|
+| 26 | Suppression de Densen.Extensions et de toute sa chaine (OpenXml, Xml, Newtonsoft, CodePages…) | `fb2f882` | _framework 7,4 -> 5,6 MB brotli (−25 %) |
+| 27 | Borne explicite MaximumReceiveMessageSize SignalR (1 Mo) — le defaut .NET 11 est « illimite » (sonde), protection memoire serveur | `0ced318` | — |
+| 28 | Hachage SHA-1/SHA-256 via crypto.subtle natif (repli CryptoJS hors contexte securise), plus de blocage UI sur les gros fichiers | `078e15e` | 10-50x annonce vs CryptoJS, a valider au navigateur |
+| 29 | Protocole MessagePack sur le relais SignalR (byte[] binaires, fini le base64) — API v11: AddMessagePackProtocol des deux cotes | `654e1dd` | −33 % de volume sur les payloads de fichier |
+| 30 | Convergence UI: BootstrapBlazor + ZXingBlazor + pages demo supprimes; <QRCode> remplace par QRCoder; enregistrements HttpClient morts retirés; CSS bouton MAJ autonome; CDN Font Awesome retire | `030c385` | _framework 5,6 -> 5,0 MB; _content 3,2 -> 1,8 MB; total 1re charge −36 % vs etat d'origine |
+| 31 | Cadencement des rendus de progression (envoi 1/8 blocs, lecture 1/32 tampons, reception 150 ms) | `399c52f` | −87 % de cycles de rendu pendant les transferts |
+
 ## Evalues, volontairement non appliques
 
-### BootstrapBlazor 10 -> 11 (et stack associee)
-`Densen.Extensions.BootstrapBlazor@10.0.0` et `BootstrapBlazor.WebAPI@9.0.0` sont livres
-contre la ligne BootstrapBlazor 9/10. Le saut de major est un risque de
-`MissingMethodException` **au demarrage** (`AddDensenExtensions()`, `AddStorages()`), non
-detectable par la suite de tests actuelle. A faire quand Densen publie une build BB11 ;
-juste apres, evaluer la suppression de `BootstrapBlazor.BarCode`/`ZXingBlazor` au profit
-d'un seul scanner (la page demo `/CodeScan` est le seul consommateur).
+### ~~BootstrapBlazor 10 -> 11~~ — sans objet
+La pile BootstrapBlazor complete a ete **supprimee** (etape 30) au profit de MudBlazor seul,
+rendant caduque l'attente d'une build Densen/BB compatible v11.
 
 ### Native AOT cote serveur
 Non compilable en cross-OS depuis Windows (`Cross-OS native compilation is not supported`).
@@ -56,11 +63,17 @@ Compile sans erreur en Release mais necessite des en-tetes COOP/COEP chez l'hebe
 statique du WASM et une revue des callbacks JS interop (`IJSRuntime` est tres present:
 WebRTC, hashing). A reconsiderer seulement si le chiffrement/hashing devient un goulet d'etranglement.
 
-### Convergence des piles UI (MudBlazor + BootstrapBlazor)
-Le transfert (MudBlazor) et la page demo `/CodeScan` + services Densen (BootstrapBlazor)
-cohabitent. La convergence complete est un chantier UX, pas une migration mecanique :
-la page demo peut etre retiree (supprimerait BB BarCode + ZXingBlazor + Densen du bundle
-WASM) si le produit n'en a plus besoin — decision metier attendue.
+### Convergence des piles UI — FAITE (etape 30)
+MudBlazor est desormais la seule pile UI; le QR d'invitation est genere par QRCoder (50 Ko).
+Reste eventuel a arbitrer cote produit: supprimer la dependance Bootstrap (classes `btn`
+residuelles dans UpdateAvailableDetector, remplacees par du CSS maison) — termine.
+
+### Performance — file d'attente mesuree restante
+- `RunAOTCompilation` WASM: a re-evaluer maintenant que le chargement initial est a ~6,8 MB
+  (taxe de taille ~60-80 % mais 2-4x de vitesse C#): benchmark requis avant adoption.
+- `GarbageMode` (dynamic vs defaut): a mesurer sur le parcours BlockCopy/512 Mo.
+- Reception > ~200 Mo: streaming File System Access API (memoire O(fichier) -> O(chunk)).
+- Native AOT serveur: attend un agent Linux (ReadyToRun en place).
 
 ## Postes de travail Windows : exclusion Defender (C15)
 
