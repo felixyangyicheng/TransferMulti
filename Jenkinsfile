@@ -38,13 +38,13 @@ pipeline {
                       dotnet test TransferMulti.sln --nologo -c Release
                 '''
                 // Les fichiers JS du client ne sont verifies par aucun build .NET :
-                // un controle syntaxique evite les regressions silencieuses (cf. etapes 28/33).
+                // controle syntaxique + contrat de hachage/normalisation base64 (tests/js).
                 sh '''
                     docker run --rm \
                       -v "$PWD:/src" \
                       -w /src \
                       node:22-alpine \
-                      sh -c "for f in TransferMulti.wasm/wwwroot/js/*.js TransferMulti.wasm/wwwroot/service-worker*.js TransferMulti.wasm/wwwroot/sw-registrator.js; do node --check \"\$f\" || exit 1; done"
+                      sh -c "for f in TransferMulti.wasm/wwwroot/js/*.js TransferMulti.wasm/wwwroot/service-worker*.js TransferMulti.wasm/wwwroot/sw-registrator.js; do node --check \"\$f\" || exit 1; done && node tests/js/hash-contract.test.mjs"
                 '''
             }
         }
