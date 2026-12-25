@@ -1,0 +1,10 @@
+{
+  "servers": {
+    "codegraph": {
+      "type": "stdio",
+      "command": "dotnet",
+      "args": ["codegraph", "mcp"],
+      "cwd": "${workspaceFolder}"
+    }
+  }
+}

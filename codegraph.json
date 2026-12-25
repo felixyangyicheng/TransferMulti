@@ -1,0 +1,68 @@
+{
+  "solution": "TransferMulti.sln",
+  "solutions": [],
+  "output": ".codegraph",
+  "splitBy": "project",
+  "index": {
+    "includeProjects": [
+      "*"
+    ],
+    "excludeProjects": [],
+    "includeExternalPackages": [],
+    "excludeExternalPackages": [
+      "Microsoft.*",
+      "System.*"
+    ],
+    "maxDepthForExternals": 1,
+    "configuration": "Debug",
+    "preprocessorSymbols": []
+  },
+  "ioc": {
+    "enabled": true,
+    "entryPoints": [],
+    "additionalEntryPoints": [],
+    "registrationMethodPatterns": [
+      "Add*",
+      "Register*",
+      "Bind*",
+      "Map*"
+    ],
+    "ignoreMethodPatterns": [
+      "AddLogging",
+      "AddOptions"
+    ],
+    "inferSingleImplementations": true,
+    "scanAssemblyRegistrations": true,
+    "followExtensionMethodDepth": 1
+  },
+  "tests": {
+    "enabled": true,
+    "testAttributePatterns": [
+      "*Fact",
+      "*Theory",
+      "*Test",
+      "*TestCase",
+      "*TestMethod"
+    ],
+    "setupAttributePatterns": [
+      "*SetUp",
+      "*Initialize",
+      "*ClassInitialize"
+    ],
+    "includeSetupMethods": true
+  },
+  "docs": {
+    "enabled": true,
+    "markdownDirs": [
+      "docs/",
+      "README.md"
+    ],
+    "includeXmlDocs": true
+  },
+  "query": {
+    "defaultDepth": 1,
+    "defaultFormat": "context",
+    "defaultMode": "all",
+    "maxNodes": 50
+  }
+}

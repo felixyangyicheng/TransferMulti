@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "codegraph": {
+      "command": "dotnet",
+      "args": ["codegraph", "mcp"]
+    }
+  }
+}
