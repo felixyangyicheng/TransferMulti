@@ -33,6 +33,7 @@ namespace TransferMulti.srv
             builder.Services.AddSignalR();
             builder.Services.AddEndpointsApiExplorer();
             builder.Services.AddSwaggerGen();
+            builder.Services.AddHealthChecks();
 
             var app = builder.Build();
 
@@ -46,6 +47,8 @@ namespace TransferMulti.srv
             app.UseCors("AllowAll");
             app.UseAuthorization();
             app.MapHub<FileTransferHub>("/file-transfer-hub").RequireCors("AllowAll");
+            // Endpoint de sante pour le deploiement blue/green Jenkins (reponse textuelle «Healthy»)
+            app.MapHealthChecks("/health");
 
             app.Run();
         }

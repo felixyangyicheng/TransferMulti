@@ -40,7 +40,7 @@ pipeline {
                     def IMAGE = "transfer_multi_srv:latest"
                     def CONTAINER_PREFIX = "transfert_server"
                     def PORT_RANGE = (5000..5003)
-                    def HEALTH_PATH = "/actuator/health"
+                    def HEALTH_PATH = "/health"
 
                     def newPort = null
                     def oldContainer = null
@@ -85,7 +85,7 @@ pipeline {
                     for (int i = 0; i < 10; i++) {
                         def health = sh(
                             script: """
-                                curl -sf http://localhost:${newPort}${HEALTH_PATH} | grep 'UP' || true
+                                curl -sf http://localhost:${newPort}${HEALTH_PATH} | grep -i 'healthy' || true
                             """,
                             returnStdout: true
                         ).trim()
