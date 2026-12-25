@@ -1,5 +1,6 @@
-﻿
 
+
+using BootstrapBlazor.Components; // portee locale : evite les ambiguites CS0104 (Timer/Console...) a l'echelle du projet
 using Color = BootstrapBlazor.Components.Color;
 
 namespace TransferMulti.wasm.Shared
