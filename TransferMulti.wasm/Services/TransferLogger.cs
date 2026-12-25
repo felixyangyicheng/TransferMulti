@@ -14,7 +14,8 @@ public sealed class TransferLogger
     {
         var timestamp = DateTime.UtcNow.ToString("o");
         var line = $"{timestamp} [{category}] {Prefix}{message}";
-        Console.WriteLine(line);
+        // 限定 System.Console：BootstrapBlazor.Components.Console 组件与全局 using 冲突（CS0104）
+        System.Console.WriteLine(line);
     }
 
     public void Error(string category, Exception ex)
