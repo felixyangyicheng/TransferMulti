@@ -1,15 +1,18 @@
-version: '1'
 services:
   api:
     container_name: file_transfert_srv
     build:
-      context: ./TransfertMulti.srv
+      context: ./TransferMulti.srv
       dockerfile: Dockerfile
     image: file_transfert_srv      
-    ports: 
+    ports:
       - '5042:80'
-      - '7050:443'
     restart: always
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     networks:
       - backend
       - frontend  

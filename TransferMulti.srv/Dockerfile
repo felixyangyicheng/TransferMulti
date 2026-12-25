@@ -1,7 +1,6 @@
 FROM mcr.microsoft.com/dotnet/sdk:11.0-alpine as build
 WORKDIR /app
 EXPOSE 80
-EXPOSE 443
 COPY . .
 RUN dotnet restore TransferMulti.srv.csproj
 RUN dotnet list TransferMulti.srv.csproj package --vulnerable --include-transitive --format=json > list.json
