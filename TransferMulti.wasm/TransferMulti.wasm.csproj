@@ -14,10 +14,10 @@
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" Version="11.0.1" PrivateAssets="all" />
 	  <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="11.0.1" />
 	  <PackageReference Include="Microsoft.Extensions.Configuration" Version="11.0.1" />
-	  <PackageReference Include="JiuLing.CommonLibs" Version="1.7.8" />
+	  <PackageReference Include="JiuLing.CommonLibs" Version="1.7.10" />
 	  <PackageReference Include="MudBlazor" Version="8.15.0" />
-	  <PackageReference Include="ReactorBlazorQRCodeScanner" Version="1.0.10" />
-	  <PackageReference Include="ZXingBlazor" Version="1.1.5" />
+	  <PackageReference Include="ReactorBlazorQRCodeScanner" Version="1.0.11" />
+	  <PackageReference Include="ZXingBlazor" Version="1.1.8" />
 	  <PackageReference Include="Densen.Extensions.BootstrapBlazor" Version="10.0.0" />
 	  <!-- 修复 NU1902：Densen 经 Microsoft.AspNetCore.Http@2.3.0 传递引入旧版 WebUtilities，直接引用高版本覆盖 -->
 	  <PackageReference Include="Microsoft.AspNetCore.WebUtilities" Version="11.0.1" />
