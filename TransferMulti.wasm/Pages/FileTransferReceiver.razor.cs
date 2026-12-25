@@ -81,7 +81,7 @@ namespace TransferMulti.wasm.Pages
             if (result != "ok")
             {
                 Logger.LogWarning("加入房间失败: {Reason}", result);
-                await Dialog.ShowMessageBox("Avertissement", result, yesText: "Confirmer");
+                await Dialog.ShowMessageBoxAsync("Avertissement", result, yesText: "Confirmer");
                 NavigationManager.NavigateTo("/file-transfer");
             }
         }
@@ -215,7 +215,7 @@ namespace TransferMulti.wasm.Pages
                 catch (JSException ex)
                 {
                     Logger.LogWarning(ex, "Échec du téléchargement JS de {FileName}", fileName);
-                    await Dialog.ShowMessageBox("Échec du téléchargement", $"Le fichier «{fileName}» n'a pas pu être sauvegardé.", yesText: "Confirmer");
+                    await Dialog.ShowMessageBoxAsync("Échec du téléchargement", $"Le fichier «{fileName}» n'a pas pu être sauvegardé.", yesText: "Confirmer");
                 }
             }
         }

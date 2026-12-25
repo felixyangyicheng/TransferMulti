@@ -15,7 +15,7 @@
 	  <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="11.0.1" />
 	  <PackageReference Include="Microsoft.Extensions.Configuration" Version="11.0.1" />
 	  <PackageReference Include="JiuLing.CommonLibs" Version="1.7.10" />
-	  <PackageReference Include="MudBlazor" Version="8.15.0" />
+	  <PackageReference Include="MudBlazor" Version="9.17.0" />
 	  <PackageReference Include="ReactorBlazorQRCodeScanner" Version="1.0.11" />
 	  <PackageReference Include="ZXingBlazor" Version="1.1.8" />
 	  <PackageReference Include="Densen.Extensions.BootstrapBlazor" Version="10.0.0" />
