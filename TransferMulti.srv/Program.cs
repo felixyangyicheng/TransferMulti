@@ -1,5 +1,5 @@
 using Microsoft.AspNetCore.Server.Kestrel.Core;
-using OnTransfert.srv.Hubs;
+using TransferMulti.srv.Hubs;
 
 namespace TransferMulti.srv
 {

@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.SignalR;
 using System.Collections.Concurrent;
 using TransferMulti.srv.Models.FileTransfer;
 
-namespace OnTransfert.srv.Hubs;
+namespace TransferMulti.srv.Hubs;
 
 public class FileTransferHub : Hub
 {

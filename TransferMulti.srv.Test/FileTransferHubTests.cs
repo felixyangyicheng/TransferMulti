@@ -1,6 +1,6 @@
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.SignalR;
-using OnTransfert.srv.Hubs;
+using TransferMulti.srv.Hubs;
 using System.Collections.Concurrent;
 using System.Reflection;
 using System.Security.Claims;
