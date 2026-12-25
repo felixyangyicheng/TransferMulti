@@ -3,6 +3,7 @@ pipeline {
 
     environment {
         PROJECT_DIR = 'TransferMulti.srv'
+        GITHASH = 'dev'
     }
 
     stages {
@@ -13,13 +14,29 @@ pipeline {
                 dir(env.PROJECT_DIR) {
                     // Maintenant dans le contexte du dépôt Git
                     script {
-                        GITHASH = sh(
+                        env.GITHASH = sh(
                             script: 'git rev-parse --short HEAD',
                             returnStdout: true
                         ).trim()
                     }
                     echo "Git Hash: ${GITHASH}"
                 }
+            }
+        }
+
+        stage('Unit Tests') {
+            steps {
+                echo "--------------- Tests unitaires (SDK .NET 11 conteneurisé) ---------------"
+                // L'agent jenkins/jenkins:lts-jdk21 n'a pas le CLI dotnet : on execute la suite
+                // de tests dans le meme SDK que le build d'image. Sans test vert, pas de build.
+                sh '''
+                    docker run --rm \
+                      -v "$PWD:/src" \
+                      -v tt-nuget-packages:/root/.nuget/packages \
+                      -w /src \
+                      mcr.microsoft.com/dotnet/sdk:11.0 \
+                      dotnet test TransferMulti.sln --nologo -c Release
+                '''
             }
         }
 
