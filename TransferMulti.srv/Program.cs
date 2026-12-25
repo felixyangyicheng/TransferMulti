@@ -37,7 +37,10 @@ namespace TransferMulti.srv
                 // 256 Ko ; on borne explicitement a 1 Mo pour proteger la memoire du serveur
                 // contre un client qui enverrait des messages de taille arbitraire.
                 options.MaximumReceiveMessageSize = 1024 * 1024;
-            });
+            })
+            // Protocole MessagePack : les byte[] du relais restent du binaire. En JSON, un byte[]
+            // est transcode en base64 (+33 % de bande passante et CPU de stringification aux deux bouts).
+            .AddMessagePackProtocol();
             builder.Services.AddEndpointsApiExplorer();
             builder.Services.AddSwaggerGen();
             builder.Services.AddHealthChecks();

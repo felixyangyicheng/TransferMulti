@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.Extensions.DependencyInjection; // extension AddMessagePackProtocol (IHubProtocolProvider)
 using Microsoft.JSInterop;
 using System.Collections.Concurrent;
 using System.Text.Json;
@@ -38,6 +39,7 @@ namespace TransferMulti.wasm.Pages
 
             _hub = new HubConnectionBuilder()
                 .WithUrl($"{Configuration["TransferMulti.srv"]}/file-transfer-hub")
+                .AddMessagePackProtocol()
                 .Build();
 
             _hub.On<string>("ReceiveSenderIceCandidate", async candidate =>
