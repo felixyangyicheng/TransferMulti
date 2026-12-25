@@ -1,0 +1,81 @@
+# Optimisations — TransferMulti (.NET 11)
+
+Document de suivi des optimisations realisees lors de la mise a niveau .NET 11
+(voir `git log`) et des decisions evaluatees mais gardees en reserve.
+
+## Registre des items traites
+
+| # | Sujet | Commit |
+|---|-------|--------|
+| 0 | Migration TFM net11.0 + paquets Microsoft 11.0.1 + images Docker 11.0-alpine | `c82cd17` |
+| 1 | SDK epingle (`global.json`, rollForward latestFeature) | `97c4948` |
+| 2 | Faute d'orthographe `appsettings.Developement.json` (config DEBUG silencieusement videe) | `3f205bd` |
+| 3 | Versions Densen epinglees (suppression du joker `*`, racine de l'audit NU1902) | `5b16365` |
+| 4 | Code mort supprime (WeatherForecast, MemoryMonitorService, TransferLogger) | `dca8671` |
+| 5 | Namespace `OnTransfert.srv.Hubs` -> `TransferMulti.srv.Hubs` | `a4f1113` |
+| 6 | `Microsoft.AspNetCore.OpenApi` redondant retire (Swashbuckle seul) | `52f4b1f` |
+| 7 | `BootstrapBlazor.Components` sorti du global using (risque CS0104) | `aab0a93` |
+| 8 | Purge de 5 paquets inutilises + Swashbuckle 11.0.1 (corrige NU1903 OpenApi) | `185ba1e` |
+| 9 | Course corrigee dans le test de limite de parallelisme | `192d714` |
+| 10 | Bumps mineurs (JiuLing, ZXingBlazor, Reactor, pile de tests) | `d29c951` |
+| 11 | 42 avertissements d'analyseurs elimines (BL0016/BL0010/BL0012/CS86xx/CS0618) | `df18be6` |
+| 12 | Build strict : `TreatWarningsAsErrors` + `NuGetAudit all/low` | `fc72316` |
+| 13 | Endpoint `/health` + pipeline blue/green branche dessus (rollback systematique avant) | `898ae19` |
+| 14 | docker-compose repare (`TransfertMulti.srv` -> `TransferMulti.srv`, ports 443 fantomes, healthcheck) | `8c47fc8` |
+| 15 | Audits lents/sans effet hors du Dockerfile (la restauration stricte suffit) | `3113388` |
+| 16 | Detection de port Docker fiabilisee (`--filter publish=`, plus de `grep -w`) | `cf764d1` |
+| 17 | MudBlazor 9.17.0 (`ShowMessageBox` -> `ShowMessageBoxAsync`) | `8a8c4ea` |
+| 18 | Image serveur publiee Release + ReadyToRun linux-musl-x64 (avant: Debug!) | `5aff368` |
+| 19 | CodeGraph MCP + manifeste d'outil local epingle | `4db866c` |
+
+## Evalues, volontairement non appliques
+
+### BootstrapBlazor 10 -> 11 (et stack associee)
+`Densen.Extensions.BootstrapBlazor@10.0.0` et `BootstrapBlazor.WebAPI@9.0.0` sont livres
+contre la ligne BootstrapBlazor 9/10. Le saut de major est un risque de
+`MissingMethodException` **au demarrage** (`AddDensenExtensions()`, `AddStorages()`), non
+detectable par la suite de tests actuelle. A faire quand Densen publie une build BB11 ;
+juste apres, evaluer la suppression de `BootstrapBlazor.BarCode`/`ZXingBlazor` au profit
+d'un seul scanner (la page demo `/CodeScan` est le seul consommateur).
+
+### Native AOT cote serveur
+Non compilable en cross-OS depuis Windows (`Cross-OS native compilation is not supported`).
+A tenter dans un pipeline Jenkins tournant dans `mcr.microsoft.com/dotnet/sdk:11.0`
+(ou conteneur Linux) avec `-p:PublishAot=true -r linux-musl-x64`. Attention aux
+dependances reflexives (SignalR JSON, Swagger) qui exigeraient du source generation
+System.Text.Json. Le ReadyToRun (item 18) est le succedane immediat, sans contrainte d'agent.
+
+### WASM `WasmEnableThreads=true`
+Compile sans erreur en Release mais necessite des en-tetes COOP/COEP chez l'hebergeur
+statique du WASM et une revue des callbacks JS interop (`IJSRuntime` est tres present:
+WebRTC, hashing). A reconsiderer seulement si le chiffrement/hashing devient un goulet d'etranglement.
+
+### Convergence des piles UI (MudBlazor + BootstrapBlazor)
+Le transfert (MudBlazor) et la page demo `/CodeScan` + services Densen (BootstrapBlazor)
+cohabitent. La convergence complete est un chantier UX, pas une migration mecanique :
+la page demo peut etre retiree (supprimerait BB BarCode + ZXingBlazor + Densen du bundle
+WASM) si le produit n'en a plus besoin — decision metier attendue.
+
+## Postes de travail Windows : exclusion Defender (C15)
+
+Les builds ont echoue ~15 fois dans la journee avec
+`The process cannot access the file ... because it is being used by another process`
+(Defender Real-Time Protection verrouillant `obj\Debug\net11.0\*.json`/`*.dll` le temps
+de l'analyse). Exclusion a appliquer **une fois en tant qu'administrateur** :
+
+```powershell
+Add-MpPreference -ExclusionPath 'D:\source\TransferMulti'
+# ou plus cible : -ExclusionProcess 'dotnet.exe' (moins sur)
+```
+
+Sans admin, le contournement acceptable est un reessai simple du build : l'incident
+est transitoire (fenetre d'analyse de quelques centaines de ms).
+
+## Commandes utiles (apres checkout)
+
+```powershell
+dotnet tool restore          # codegraph 0.8.0 (local, epingle)
+codegraph index --solution TransferMulti.sln   # ou: dotnet codegraph index ...
+dotnet build TransferMulti.sln    # 0 avertissement attendu (TreatWarningsAsErrors)
+dotnet test TransferMulti.sln
+```
