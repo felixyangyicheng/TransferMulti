@@ -1,26 +1,22 @@
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Options;
 using TransferMulti.srv.Hubs;
 using TransferMulti.srv.Models.FileTransfer;
 using System.Collections.Concurrent;
-using System.Reflection;
 using System.Security.Claims;
 
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
 
 namespace TransferMulti.srv.Test;
 
-public sealed class FileTransferHubTests : IDisposable
+/// <summary>
+/// Chaque instance de test recoit son propre RoomRegistry (xunit cree une instance par test) :
+/// plus aucun etat statique a nettoyer par reflexion.
+/// </summary>
+public sealed class FileTransferHubTests
 {
-    public FileTransferHubTests()
-    {
-        ClearRooms();
-    }
-
-    public void Dispose()
-    {
-        ClearRooms();
-    }
+    private readonly RoomRegistry _registry = NewRegistry();
 
     [Fact]
     public async Task CreateConversationAsync_ReturnsFourDigitRoomId()
@@ -249,30 +245,54 @@ public sealed class FileTransferHubTests : IDisposable
     {
         var clients = new RecordingHubCallerClients();
 
-        // Salle dont l'expiration est deja depassee a la creation (reglage de test negatif).
-        RoomSettings.Active = new RoomSettings { ExpirationMinutes = -10 };
-        var staleRoomId = await CreateHub("sender-1", clients).CreateConversationAsync();
+        // Registre dont les salles naissent deja expirees (reglage negatif).
+        var registry = NewRegistry(new RoomOptions { ExpirationMinutes = -10 });
+        var staleRoomId = await CreateHub("sender-a", clients, registry).CreateConversationAsync();
 
-        // La creation suivante declenche le nettoyage des salles expirees.
-        await CreateHub("sender-2", clients).CreateConversationAsync();
+        // La creation suivante, dans le meme registre, declenche le nettoyage des salles expirees.
+        await CreateHub("sender-b", clients, registry).CreateConversationAsync();
 
-        var result = await CreateHub("receiver-1", clients).JoinConversationAsync(staleRoomId);
-        Assert.Equal("对话不存在", result);
+        var joinResult = await CreateHub("receiver-1", clients, registry).JoinConversationAsync(staleRoomId);
+        Assert.Equal("对话不存在", joinResult);
     }
 
     [Fact]
     public async Task CreateConversationAsync_HonorsConfiguredIdRange()
     {
-        RoomSettings.Active = new RoomSettings { MinRoomId = 4242, MaxRoomId = 4242 };
         var clients = new RecordingHubCallerClients();
-        var hub = CreateHub("sender-1", clients);
+        var registry = NewRegistry(new RoomOptions { MinRoomId = 4242, MaxRoomId = 4242 });
+        var hub = CreateHub("sender-1", clients, registry);
 
         var roomId = await hub.CreateConversationAsync();
 
         Assert.Equal(4242, roomId);
     }
 
-    private static async Task<(FileTransferHub Hub, RecordingHubCallerClients Clients, int RoomId)> CreateJoinedConversationAsync()
+    [Fact]
+    public void RoomRegistry_ConcurrentReceiverAttachIsAtomic()
+    {
+        var registry = NewRegistry();
+        var roomId = registry.Create("sender-1");
+
+        var results = new bool[8];
+        Parallel.For(0, 8, i => results[i] = registry.TryAttachReceiver(roomId, $"receiver-{i}"));
+
+        Assert.Equal(1, results.Count(winner => winner));
+    }
+
+    private static RoomRegistry NewRegistry(RoomOptions? options = null)
+        => new(Options.Create(options ?? new RoomOptions()));
+
+    private FileTransferHub CreateHub(string connectionId, RecordingHubCallerClients clients, RoomRegistry? registry = null)
+    {
+        return new FileTransferHub(registry ?? _registry)
+        {
+            Context = new TestHubCallerContext(connectionId),
+            Clients = clients,
+        };
+    }
+
+    private async Task<(FileTransferHub Hub, RecordingHubCallerClients Clients, int RoomId)> CreateJoinedConversationAsync()
     {
         var clients = new RecordingHubCallerClients();
         var senderHub = CreateHub("sender-1", clients);
@@ -281,15 +301,6 @@ public sealed class FileTransferHubTests : IDisposable
         clients.Invocations.Clear();
 
         return (senderHub, clients, roomId);
-    }
-
-    private static FileTransferHub CreateHub(string connectionId, RecordingHubCallerClients clients)
-    {
-        return new FileTransferHub
-        {
-            Context = new TestHubCallerContext(connectionId),
-            Clients = clients
-        };
     }
 
     private static void AssertSingleInvocation(
@@ -302,14 +313,6 @@ public sealed class FileTransferHubTests : IDisposable
         Assert.Equal(connectionId, invocation.ConnectionId);
         Assert.Equal(method, invocation.Method);
         Assert.Equal(arguments, invocation.Arguments);
-    }
-
-    private static void ClearRooms()
-    {
-        RoomSettings.ResetToDefault();
-        var field = typeof(FileTransferHub).GetField("Connections", BindingFlags.NonPublic | BindingFlags.Static);
-        var connections = field?.GetValue(null) ?? throw new InvalidOperationException("Connections field was not found.");
-        connections.GetType().GetMethod("Clear")?.Invoke(connections, null);
     }
 }
 

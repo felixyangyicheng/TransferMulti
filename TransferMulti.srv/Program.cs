@@ -43,15 +43,10 @@ namespace TransferMulti.srv
             // est transcode en base64 (+33 % de bande passante et CPU de stringification aux deux bouts).
             .AddMessagePackProtocol();
 
-            // Réglages des salles : section « Rooms » de la configuration (identiques aux
-            // valeurs codées precedentement si la section est absente).
-            var rooms = builder.Configuration.GetSection("Rooms");
-            RoomSettings.Active = new RoomSettings
-            {
-                ExpirationMinutes = rooms.GetValue("ExpirationMinutes", 5),
-                MinRoomId = rooms.GetValue("MinRoomId", 1000),
-                MaxRoomId = rooms.GetValue("MaxRoomId", 9998),
-            };
+            // Réglages des salles : section « Rooms » de la configuration ; le registre
+            // singleton porte l'etat partage des salles (le hub n'a plus d'etat statique).
+            builder.Services.Configure<RoomOptions>(builder.Configuration.GetSection("Rooms"));
+            builder.Services.AddSingleton<RoomRegistry>();
             builder.Services.AddEndpointsApiExplorer();
             builder.Services.AddSwaggerGen();
             builder.Services.AddHealthChecks();

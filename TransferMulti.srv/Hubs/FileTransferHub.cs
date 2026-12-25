@@ -1,88 +1,39 @@
-using JiuLing.CommonLibs.ExtensionMethods;
 using Microsoft.AspNetCore.SignalR;
-using System.Collections.Concurrent;
 using TransferMulti.srv.Models.FileTransfer;
 
 namespace TransferMulti.srv.Hubs;
 
 public class FileTransferHub : Hub
 {
-    private static readonly ConcurrentDictionary<int, ConnectionDetail> Connections = new();
-    // Réglages pilotés par la configuration (section « Rooms »), voir RoomSettings.
-    private static RoomSettings Settings => RoomSettings.Active;
+    private readonly RoomRegistry _rooms;
+
+    public FileTransferHub(RoomRegistry rooms) => _rooms = rooms;
 
     [HubMethodName("CreateConversation")]
     public Task<int> CreateConversationAsync()
-    {
-        CleanExpiredRooms();
-
-        while (true)
-        {
-            var conversationId = Random.Shared.Next(Settings.MinRoomId, Settings.MaxRoomId + 1);
-            var sender = new SenderInfo(Context.ConnectionId);
-            var expiration = DateTime.Now.AddMinutes(Settings.ExpirationMinutes);
-            var connection = new ConnectionDetail(conversationId, sender, null, expiration);
-
-            // La simultanéité des transferts ne doit pas être bloquée par la création de salle.
-            // TryAdd suffit ici pour garantir un identifiant unique sans sérialiser tout le hub.
-            if (Connections.TryAdd(conversationId, connection))
-            {
-                return Task.FromResult(conversationId);
-            }
-        }
-    }
+        => Task.FromResult(_rooms.Create(Context.ConnectionId));
 
     [HubMethodName("JoinConversation")]
     public async Task<string> JoinConversationAsync(int conversationId)
     {
-        CleanExpiredRooms();
+        _rooms.CleanExpired();
 
-        if (!Connections.TryGetValue(conversationId, out var connection))
+        var connection = _rooms.Find(conversationId);
+        if (connection is null)
             return "对话不存在";
 
-        // Sans verrou, deux receveurs arrives en parallel passent tous les deux le test
-        // « Receiver != null » et le second ecrase la connexion du premier (client laisse pendant).
-        lock (connection.SyncRoot)
-        {
-            if (connection.Receiver != null)
-                return "对话已被占用";
-
-            connection.Receiver = new ReceiverInfo(Context.ConnectionId);
-            connection.ExpirationTime = DateTime.Now.AddMinutes(Settings.ExpirationMinutes);
-        }
+        if (!_rooms.TryAttachReceiver(conversationId, Context.ConnectionId))
+            return "对话已被占用";
 
         await Clients.Client(connection.Sender.Id).SendAsync("ReceiverJoined", conversationId);
         return "ok";
     }
 
-    public override Task OnDisconnectedAsync(Exception? exception)
-    {
-        // Nettoyage a la deconnexion : le depart de l'emetteur invalide la salle entiere,
-        // celui du receveur libere la place pour une nouvelle jointure. Sans cela, une salle
-        // orpheline reste reservee jusqu'a son expiration (5 min).
-        foreach (var (roomId, connection) in Connections)
-        {
-            lock (connection.SyncRoot)
-            {
-                if (connection.Sender.Id == Context.ConnectionId)
-                {
-                    Connections.TryRemove(roomId, out _);
-                }
-                else if (connection.Receiver?.Id == Context.ConnectionId)
-                {
-                    connection.Receiver = null;
-                    connection.ExpirationTime = DateTime.Now.AddMinutes(Settings.ExpirationMinutes);
-                }
-            }
-        }
-
-        return base.OnDisconnectedAsync(exception);
-    }
-
     [HubMethodName("SendSenderIceCandidate")]
     public async Task<string> SendSenderIceCandidateAsync(int conversationId, string candidate)
     {
-        if (!Connections.TryGetValue(conversationId, out var connection))
+        var connection = _rooms.Find(conversationId);
+        if (connection is null)
             return "对话不存在";
 
         if (connection.Receiver == null)
@@ -95,7 +46,8 @@ public class FileTransferHub : Hub
     [HubMethodName("SendReceiverIceCandidate")]
     public async Task<string> SendReceiverIceCandidateAsync(int conversationId, string candidate)
     {
-        if (!Connections.TryGetValue(conversationId, out var connection))
+        var connection = _rooms.Find(conversationId);
+        if (connection is null)
             return "对话不存在";
 
         await Clients.Client(connection.Sender.Id).SendAsync("ReceiveReceiverIceCandidate", candidate);
@@ -105,7 +57,8 @@ public class FileTransferHub : Hub
     [HubMethodName("SendOffer")]
     public async Task<string> SendOfferAsync(int conversationId, string offer)
     {
-        if (!Connections.TryGetValue(conversationId, out var connection) || connection.Receiver == null)
+        var connection = _rooms.Find(conversationId);
+        if (connection is null || connection.Receiver == null)
             return "对话不存在";
 
         await Clients.Client(connection.Receiver.Id).SendAsync("ReceiveOffer", offer);
@@ -115,7 +68,8 @@ public class FileTransferHub : Hub
     [HubMethodName("SendAnswer")]
     public async Task<string> SendAnswerAsync(int conversationId, string answer)
     {
-        if (!Connections.TryGetValue(conversationId, out var connection))
+        var connection = _rooms.Find(conversationId);
+        if (connection is null)
             return "对话不存在";
 
         await Clients.Client(connection.Sender.Id).SendAsync("ReceiveAnswer", answer);
@@ -125,7 +79,8 @@ public class FileTransferHub : Hub
     [HubMethodName("SwitchConnectionType")]
     public async Task<string> SwitchConnectionTypeAsync(int conversationId)
     {
-        if (!Connections.TryGetValue(conversationId, out var connection))
+        var connection = _rooms.Find(conversationId);
+        if (connection is null)
             return "对话不存在";
 
         if (connection.Receiver == null)
@@ -138,7 +93,8 @@ public class FileTransferHub : Hub
     [HubMethodName("SendFileInfo")]
     public async Task SendFileInfoAsync(int conversationId, string fileId, string fileInfo)
     {
-        if (Connections.TryGetValue(conversationId, out var connection) && connection.Receiver != null)
+        var connection = _rooms.Find(conversationId);
+        if (connection?.Receiver is not null)
         {
             await Clients.Client(connection.Receiver.Id).SendAsync("ReceiveFileInfo", fileId, fileInfo);
         }
@@ -147,7 +103,8 @@ public class FileTransferHub : Hub
     [HubMethodName("SendFile")]
     public async Task SendFileAsync(int conversationId, string fileId, byte[] buffer)
     {
-        if (Connections.TryGetValue(conversationId, out var connection) && connection.Receiver != null)
+        var connection = _rooms.Find(conversationId);
+        if (connection?.Receiver is not null)
         {
             // Le hub relaie les chunks avec leur fileId.
             // Les messages de plusieurs fichiers peuvent donc s'entrelacer sans être confondus côté client.
@@ -158,22 +115,19 @@ public class FileTransferHub : Hub
     [HubMethodName("SendFileSent")]
     public async Task SendFileSentAsync(int conversationId, string fileId)
     {
-        if (Connections.TryGetValue(conversationId, out var connection) && connection.Receiver != null)
+        var connection = _rooms.Find(conversationId);
+        if (connection?.Receiver is not null)
         {
             await Clients.Client(connection.Receiver.Id).SendAsync("ReceiveFileSent", fileId);
         }
     }
 
-    private void CleanExpiredRooms()
+    public override Task OnDisconnectedAsync(Exception? exception)
     {
-        var expiredIds = Connections
-            .Where(x => x.Value.ExpirationTime < DateTime.Now)
-            .Select(x => x.Key)
-            .ToList();
-
-        foreach (var id in expiredIds)
-        {
-            Connections.TryRemove(id, out _);
-        }
+        // Nettoyage a la deconnexion : le depart de l'emetteur invalide la salle entiere,
+        // celui du receveur libere la place pour une nouvelle jointure. Sans cela, une salle
+        // orpheline resterait reservee jusqu'a son expiration.
+        _rooms.OnDisconnected(Context.ConnectionId);
+        return base.OnDisconnectedAsync(exception);
     }
 }

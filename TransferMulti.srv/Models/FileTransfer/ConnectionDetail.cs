@@ -1,5 +1,5 @@
 namespace TransferMulti.srv.Models.FileTransfer;
-internal class ConnectionDetail
+public class ConnectionDetail
 {
     public int RoomId { get; set; }
     public SenderInfo Sender { get; set; }
@@ -17,7 +17,7 @@ internal class ConnectionDetail
     }
 }
 
-internal class SenderInfo
+public class SenderInfo
 {
     public string Id { get; set; }
     public string? Offer { get; set; }
@@ -28,7 +28,7 @@ internal class SenderInfo
     }
 }
 
-internal class ReceiverInfo
+public class ReceiverInfo
 {
     public string Id { get; set; }
     public string? Answer { get; set; }
