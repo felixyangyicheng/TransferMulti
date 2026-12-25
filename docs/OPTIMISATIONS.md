@@ -81,14 +81,12 @@ Reste eventuel a arbitrer cote produit: supprimer la dependance Bootstrap (class
 residuelles dans UpdateAvailableDetector, remplacees par du CSS maison) — termine.
 
 ### Performance — file d'attente restante (mesures requirent navigateur ou agent)
-- `RunAOTCompilation` WASM: bloque localement (workload `wasm-tools`: MSI demande une elevation
-  UAC impossible en session non admin; docker absent du poste). Recette sur l'agent:
-  ```bash
-  docker run --rm -v "$PWD:/src" -w /src mcr.microsoft.com/dotnet/sdk:11.0 \
-    bash -c "dotnet workload install wasm-tools && dotnet publish TransferMulti.wasm -c Release -p:RunAOTCompilation=true -o /out"
-  ```
-  Reference de taille brotli a battre: 5,0 MB (_framework). Decision: adopter si le bench
-  navigateur (rendus + file de transfert) gagne >= 30 % pour un surcout <= 80 %.
+- `RunAOTCompilation` WASM: **MESURE** (workload `wasm-tools` installee via invocation elevee
+  UAC; publication Windows reussie): build 480 s, bundle _framework **5,0 -> 10,6 MB brotli
+  (+112 %)** dont 7,2 MB pour `dotnet.native.wasm.br`. La regle de decision (< +80 % de taille)
+  est depassee => **AOT reste desactive**, opt-in par `-p:RunAOTCompilation=true`. Un outil de
+  transfert dont les boucles chaudes sont reseau + JS ne doit pas tripler son premier
+  chargement; a re-echantillonner seulement si un bench navigateur prouve >= 30 % de gain.
 - `GarbageMode`: `-p:GarbageMode=dynamic` compile et se publie sans erreur (verifie); le mode
   est applique au demarrage du runtime mono, donc mesurable uniquement au navigateur. Le mode
   dynamique etant deja le defaut mono (.NET 8+), le vrai levier a tester est `monolithic`.
