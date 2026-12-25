@@ -15,7 +15,7 @@ namespace TransferMulti.wasm
             builder.Services.AddScoped(sp => new HttpClient { BaseAddress = new Uri(builder.HostEnvironment.BaseAddress) });
 #if DEBUG
             builder.Services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
-            .AddJsonFile("appsettings.Developement.json", optional: true, reloadOnChange: true)
+            .AddJsonFile("appsettings.Development.json", optional: false, reloadOnChange: true)
             .Build());
 #else
 
