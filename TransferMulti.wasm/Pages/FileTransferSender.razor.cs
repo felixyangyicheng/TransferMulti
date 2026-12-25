@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection; // extension AddMessagePackProto
 using Microsoft.JSInterop;
 using System.Collections.Concurrent;
 using System.Text.Json;
+using QRCoder;
 using TransferMulti.wasm.Enums;
 using TransferMulti.wasm.Models;
 using TransferMulti.wasm.Services;
@@ -74,10 +75,35 @@ namespace TransferMulti.wasm.Pages
 
             _roomId = await _hub.InvokeAsync<int>("CreateConversation");
             _qrValue = $"{NavigationManager.BaseUri}file-transfer/receiver/{_roomId}";
+            RefreshQrImage();
 
             _transferQueue = new ParallelFileTransferQueue(_files, MaxParallelTransfers);
             StartQueueWorkers();
             Logger.LogInformation("等待接收方加入，房间号: {RoomId}", _roomId);
+        }
+
+        private string? _qrImageBase64;
+
+        // Genererait le QR d'invitation locallement (QRCoder, zero dependance JS) : le composant
+        // <QRCode> de BootstrapBlazor a ete retire de la pile UI.
+        private void RefreshQrImage()
+        {
+            _qrImageBase64 = null;
+            if (string.IsNullOrEmpty(_qrValue))
+            {
+                return;
+            }
+
+            try
+            {
+                // API one-shot de QRCoder 1.10 (sans objet intermediaire a liberer).
+                var png = PngByteQRCodeHelper.GetQRCode(_qrValue, QRCodeGenerator.ECCLevel.M, 10);
+                _qrImageBase64 = "data:image/png;base64," + Convert.ToBase64String(png);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning(ex, "Échec de la génération du QR code de la salle {RoomId}", _roomId);
+            }
         }
 
         private void StartQueueWorkers()

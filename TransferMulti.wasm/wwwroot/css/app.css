@@ -68,9 +68,25 @@
     inset: calc(20vh + 3.25rem) 0 auto 0.2rem;
 }
 
-    .loading-progress-text:after {
-        content: var(--blazor-load-percentage-text, "Loading");
-    }
+.loading-progress-text:after {
+    content: var(--blazor-load-percentage-text, "Loading");
+}
+
+/* Bouton de notification de mise a jour : remplace les classes Bootstrap retirees
+   avec la pile BootstrapBlazor (btn btn-warning). */
+.floating-update-button {
+    position: fixed;
+    right: 1rem;
+    bottom: 1rem;
+    z-index: 1080;
+    padding: .5rem 1rem;
+    border: 0;
+    border-radius: .375rem;
+    background-color: #e0a800;
+    color: #212529;
+    box-shadow: 0 .25rem .5rem rgba(0, 0, 0, .2);
+    cursor: pointer;
+}
 
 code {
     color: #c02d76;

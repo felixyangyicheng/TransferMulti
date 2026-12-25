@@ -64,8 +64,13 @@
                 <MudItem xs="12" sm="12" md="12">
 
                             <MudAlert Style="text-align: center;" Severity="Severity.Warning" Variant="Variant.Outlined">Scannez le code pour accéder directement</MudAlert>
-                            <QRCode @bind-Value="_qrValue"
-                                     />
+                            @if (_qrImageBase64 is not null)
+                            {
+                                <div style="display:flex; justify-content:center;">
+                                    <img src="@_qrImageBase64" width="220" height="220"
+                                         alt="QR code de la salle @_roomId" style="border-radius:8px;" />
+                                </div>
+                            }
                         <div class="d-flex align-center">
                             <MudProgressCircular Color="MudBlazor.Color.Primary"
                                                  Indeterminate="true"

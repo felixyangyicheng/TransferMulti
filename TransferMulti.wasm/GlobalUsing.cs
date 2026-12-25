@@ -10,7 +10,6 @@ global using System.Collections.Concurrent;
 global using System.Text.Json;
 global using JiuLing.CommonLibs.ExtensionMethods;
 global using System.Diagnostics.CodeAnalysis;
-global using BootstrapBlazor.WebAPI.Services;
 global using Microsoft.AspNetCore.Components.Web;
 global using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
 global using MudBlazor.Services;
