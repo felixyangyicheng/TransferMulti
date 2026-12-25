@@ -49,18 +49,22 @@ pipeline {
                     echo "🔍 Recherche d'un port disponible (5000-5003)"
 
                     for (p in PORT_RANGE) {
-                        def result = sh(
+                        // Filtre cote demon: correspondance exacte du port publie (le grep textuel
+                        // pouvait matcher des noms de conteneur ou des ports voisins comme 50000/tcp).
+                        def running = sh(
                             script: """
-                                docker ps --format '{{.Names}} {{.Ports}}' | grep -w '${p}' || true
+                                docker ps --filter status=running --filter publish=${p} --format '{{.Names}}'
                             """,
                             returnStdout: true
                         ).trim()
 
-                        if (!result) {
+                        if (!running) {
                             newPort = p
                             break
-                        } else {
-                            oldContainer = result.split(" ")[0]
+                        }
+
+                        if (running.split('\\s+')[0].startsWith(CONTAINER_PREFIX)) {
+                            oldContainer = running.split('\\s+')[0]
                         }
                     }
 
